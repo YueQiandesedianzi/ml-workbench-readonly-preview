@@ -1,0 +1,39 @@
+{
+  "contract_id": "credit-contract-v1",
+  "protocol_id": "credit-protocol-v1",
+  "feature_set_id": "credit-features-v1",
+  "task_type": "classification",
+  "targets": [
+    {
+      "name": "default",
+      "unit": null,
+      "direction": "maximize"
+    }
+  ],
+  "row_id": "row_id",
+  "split_assignments": "planning/validation/split_assignments.csv",
+  "outer_role_column": "outer_role",
+  "inner_role_column": null,
+  "group_keys": [
+    "segment_id"
+  ],
+  "blind_role": null,
+  "allowed_model_families": [
+    "linear",
+    "tree"
+  ],
+  "required_package_skills": [
+    "scikit-learn"
+  ],
+  "forbidden_operations": [
+    "random_train_test_split",
+    "global_preprocessing_before_cv",
+    "blind_set_tuning"
+  ],
+  "required_outputs": [
+    "run_summary.json",
+    "fold_predictions.csv",
+    "fold_metrics.csv"
+  ],
+  "status": "READY"
+}

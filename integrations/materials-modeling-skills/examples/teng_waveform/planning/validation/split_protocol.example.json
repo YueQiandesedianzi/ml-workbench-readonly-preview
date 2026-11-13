@@ -1,0 +1,49 @@
+{
+  "protocol_id": "teng-v6-series-holdout-draft",
+  "inference_target": "unseen_series",
+  "outer_split": {
+    "strategy": "predefined_series_holdout",
+    "group_keys": [
+      "series_id",
+      "formulation_id",
+      "specimen_id"
+    ],
+    "held_out_groups": [
+      "45pct-series",
+      "10pct-series",
+      "60pct-series"
+    ],
+    "n_splits": null
+  },
+  "inner_split": {
+    "strategy": "repeated_group_kfold",
+    "group_key": "formulation_id",
+    "n_splits": 5,
+    "repeats": 3
+  },
+  "pipeline_scope": {
+    "preprocessing": "inner_train_only",
+    "feature_selection": "inner_train_only",
+    "augmentation": "inner_train_only",
+    "representation_learning": "inner_train_only"
+  },
+  "blind_sets": [
+    {
+      "name": "final_blind",
+      "groups": [
+        "UNRESOLVED"
+      ],
+      "role": "final_external_evaluation"
+    }
+  ],
+  "metrics": [
+    "rmse",
+    "mae",
+    "r2",
+    "balanced_accuracy"
+  ],
+  "status": "DRAFT",
+  "frozen_at": null,
+  "frozen_by": null,
+  "protocol_hash": null
+}

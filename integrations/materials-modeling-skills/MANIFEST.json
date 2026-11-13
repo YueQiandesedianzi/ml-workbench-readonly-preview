@@ -1,0 +1,340 @@
+{
+  "version": "0.2",
+  "files": [
+    {
+      "path": ".claude/skills/active-learning-doe-planner/SKILL.md",
+      "sha256": "3d41560870026c7393b19ca5e679660c582bed0a4a52613ba3b7a50d2c327bd6",
+      "bytes": 3274
+    },
+    {
+      "path": ".claude/skills/active-learning-doe-planner/references/batch-design.md",
+      "sha256": "7fb574c8a5e24da0a833cc9e08bf889fe2f9ef944a615c21d446565515defa1a",
+      "bytes": 229
+    },
+    {
+      "path": ".claude/skills/materials-data-lineage-auditor/SKILL.md",
+      "sha256": "57c933b3a2e872729e225387d94aee0827847285e5c8138f98a9604bf9696223",
+      "bytes": 3799
+    },
+    {
+      "path": ".claude/skills/materials-data-lineage-auditor/references/sample-hierarchy.md",
+      "sha256": "f33f7d5e77bf06181e793f5e8a203c5b93bcd7199c697f312bb370835e5f9867",
+      "bytes": 426
+    },
+    {
+      "path": ".claude/skills/materials-research-orchestrator/SKILL.md",
+      "sha256": "c902241c3c71ce768c00ff183b743cedb9852d87fccdc3c26d2c4a18b6fb40a3",
+      "bytes": 3662
+    },
+    {
+      "path": ".claude/skills/materials-research-orchestrator/references/gate-map.md",
+      "sha256": "0430c76f810d2757a57a49842233b9448e2142e1e40e63c88c745d6e2683c9f7",
+      "bytes": 251
+    },
+    {
+      "path": ".claude/skills/mechanism-claim-auditor/SKILL.md",
+      "sha256": "4ed2acb27e02a568c4afa466fb6866bb26df13550c654675f7d2248a85d7e21f",
+      "bytes": 3358
+    },
+    {
+      "path": ".claude/skills/mechanism-claim-auditor/references/evidence-levels.md",
+      "sha256": "a7a52fbb4016f659d67a76f3e7b5a8011e570865e590c9865711b3f3fa930d41",
+      "bytes": 174
+    },
+    {
+      "path": ".claude/skills/model-execution-contract-builder/SKILL.md",
+      "sha256": "099aae5f0d60ab28e93c15a83fe4932b468b8613d5e11d2b0a090624b8909564",
+      "bytes": 3304
+    },
+    {
+      "path": ".claude/skills/physics-informed-feature-builder/SKILL.md",
+      "sha256": "92e08de2d184c6c36e60bedb2db8f9f7eeeeb9b94f34a97add2aa91826bee43b",
+      "bytes": 3537
+    },
+    {
+      "path": ".claude/skills/physics-informed-feature-builder/references/feature-contract.md",
+      "sha256": "ddecd972844593384efb1a9a96e288ac0816896c67feda422709532d614f6de1",
+      "bytes": 202
+    },
+    {
+      "path": ".claude/skills/polymer-formulation-featurizer/SKILL.md",
+      "sha256": "4ecb654ee2651fd16bbf336799654bb3e64cc9f38b33bfde5d106309c1fa09c7",
+      "bytes": 3442
+    },
+    {
+      "path": ".claude/skills/polymer-formulation-featurizer/references/formulation-features.md",
+      "sha256": "69a817d09a2f7614761516e82c7f207f0d8dde589b7efbfe2cd33e8fc66637d1",
+      "bytes": 254
+    },
+    {
+      "path": ".claude/skills/project-state-orienter/SKILL.md",
+      "sha256": "cb70be7237df2b02fde3683162afc98b1190ffb530e8563029397f32d3c2cda3",
+      "bytes": 2493
+    },
+    {
+      "path": ".claude/skills/small-sample-model-benchmarker/SKILL.md",
+      "sha256": "6ef4751119576f51ddfd8ee86db8a3224185b5fc81f6e49c593a1eac8ffe7c11",
+      "bytes": 3747
+    },
+    {
+      "path": ".claude/skills/small-sample-model-benchmarker/references/baseline-ladder.md",
+      "sha256": "b472a1ea11dcf774fa29e7e30300b4370309cd9a50400b30deb74e91a0ddc9bb",
+      "bytes": 220
+    },
+    {
+      "path": ".claude/skills/uncertainty-external-validation-auditor/SKILL.md",
+      "sha256": "c949828b0defedd76eee3044d36b168a7548ef2e84ed587b2997d7def25429ee",
+      "bytes": 2965
+    },
+    {
+      "path": ".claude/skills/uncertainty-external-validation-auditor/references/validation-levels.md",
+      "sha256": "9a8bc90ca75c4744f9433046b9c3d51caaf279b95ce6b18477db7c8699ef8322",
+      "bytes": 162
+    },
+    {
+      "path": ".claude/skills/validation-protocol-freezer/SKILL.md",
+      "sha256": "1cce7d9eaae0f9645d3d7f3f1602cc2d6f9a1320df9e3cd49800c047d11a129f",
+      "bytes": 3697
+    },
+    {
+      "path": ".claude/skills/validation-protocol-freezer/references/split-patterns.md",
+      "sha256": "80f5f136a9c49487d5947565ad7434a70603bb4fecd960a6726e857ca8262ed4",
+      "bytes": 428
+    },
+    {
+      "path": ".claude/skills/waveform-cycle-curator/SKILL.md",
+      "sha256": "1683572204e2516dfaa26d1b5af150f3f5f1b48b7d7c5c11034c64eb1a08cd3a",
+      "bytes": 3200
+    },
+    {
+      "path": ".claude/skills/waveform-cycle-curator/references/waveform-qc.md",
+      "sha256": "57c025614b18b0f068c1fb15e23d27d3aa5ffa2b417f091aa78fce677ef93ae7",
+      "bytes": 174
+    },
+    {
+      "path": ".codex/skills/active-learning-doe-planner/SKILL.md",
+      "sha256": "3d41560870026c7393b19ca5e679660c582bed0a4a52613ba3b7a50d2c327bd6",
+      "bytes": 3274
+    },
+    {
+      "path": ".codex/skills/active-learning-doe-planner/references/batch-design.md",
+      "sha256": "7fb574c8a5e24da0a833cc9e08bf889fe2f9ef944a615c21d446565515defa1a",
+      "bytes": 229
+    },
+    {
+      "path": ".codex/skills/materials-data-lineage-auditor/SKILL.md",
+      "sha256": "57c933b3a2e872729e225387d94aee0827847285e5c8138f98a9604bf9696223",
+      "bytes": 3799
+    },
+    {
+      "path": ".codex/skills/materials-data-lineage-auditor/references/sample-hierarchy.md",
+      "sha256": "f33f7d5e77bf06181e793f5e8a203c5b93bcd7199c697f312bb370835e5f9867",
+      "bytes": 426
+    },
+    {
+      "path": ".codex/skills/materials-research-orchestrator/SKILL.md",
+      "sha256": "c902241c3c71ce768c00ff183b743cedb9852d87fccdc3c26d2c4a18b6fb40a3",
+      "bytes": 3662
+    },
+    {
+      "path": ".codex/skills/materials-research-orchestrator/references/gate-map.md",
+      "sha256": "0430c76f810d2757a57a49842233b9448e2142e1e40e63c88c745d6e2683c9f7",
+      "bytes": 251
+    },
+    {
+      "path": ".codex/skills/mechanism-claim-auditor/SKILL.md",
+      "sha256": "4ed2acb27e02a568c4afa466fb6866bb26df13550c654675f7d2248a85d7e21f",
+      "bytes": 3358
+    },
+    {
+      "path": ".codex/skills/mechanism-claim-auditor/references/evidence-levels.md",
+      "sha256": "a7a52fbb4016f659d67a76f3e7b5a8011e570865e590c9865711b3f3fa930d41",
+      "bytes": 174
+    },
+    {
+      "path": ".codex/skills/model-execution-contract-builder/SKILL.md",
+      "sha256": "099aae5f0d60ab28e93c15a83fe4932b468b8613d5e11d2b0a090624b8909564",
+      "bytes": 3304
+    },
+    {
+      "path": ".codex/skills/physics-informed-feature-builder/SKILL.md",
+      "sha256": "92e08de2d184c6c36e60bedb2db8f9f7eeeeb9b94f34a97add2aa91826bee43b",
+      "bytes": 3537
+    },
+    {
+      "path": ".codex/skills/physics-informed-feature-builder/references/feature-contract.md",
+      "sha256": "ddecd972844593384efb1a9a96e288ac0816896c67feda422709532d614f6de1",
+      "bytes": 202
+    },
+    {
+      "path": ".codex/skills/polymer-formulation-featurizer/SKILL.md",
+      "sha256": "4ecb654ee2651fd16bbf336799654bb3e64cc9f38b33bfde5d106309c1fa09c7",
+      "bytes": 3442
+    },
+    {
+      "path": ".codex/skills/polymer-formulation-featurizer/references/formulation-features.md",
+      "sha256": "69a817d09a2f7614761516e82c7f207f0d8dde589b7efbfe2cd33e8fc66637d1",
+      "bytes": 254
+    },
+    {
+      "path": ".codex/skills/project-state-orienter/SKILL.md",
+      "sha256": "cb70be7237df2b02fde3683162afc98b1190ffb530e8563029397f32d3c2cda3",
+      "bytes": 2493
+    },
+    {
+      "path": ".codex/skills/small-sample-model-benchmarker/SKILL.md",
+      "sha256": "6ef4751119576f51ddfd8ee86db8a3224185b5fc81f6e49c593a1eac8ffe7c11",
+      "bytes": 3747
+    },
+    {
+      "path": ".codex/skills/small-sample-model-benchmarker/references/baseline-ladder.md",
+      "sha256": "b472a1ea11dcf774fa29e7e30300b4370309cd9a50400b30deb74e91a0ddc9bb",
+      "bytes": 220
+    },
+    {
+      "path": ".codex/skills/uncertainty-external-validation-auditor/SKILL.md",
+      "sha256": "c949828b0defedd76eee3044d36b168a7548ef2e84ed587b2997d7def25429ee",
+      "bytes": 2965
+    },
+    {
+      "path": ".codex/skills/uncertainty-external-validation-auditor/references/validation-levels.md",
+      "sha256": "9a8bc90ca75c4744f9433046b9c3d51caaf279b95ce6b18477db7c8699ef8322",
+      "bytes": 162
+    },
+    {
+      "path": ".codex/skills/validation-protocol-freezer/SKILL.md",
+      "sha256": "1cce7d9eaae0f9645d3d7f3f1602cc2d6f9a1320df9e3cd49800c047d11a129f",
+      "bytes": 3697
+    },
+    {
+      "path": ".codex/skills/validation-protocol-freezer/references/split-patterns.md",
+      "sha256": "80f5f136a9c49487d5947565ad7434a70603bb4fecd960a6726e857ca8262ed4",
+      "bytes": 428
+    },
+    {
+      "path": ".codex/skills/waveform-cycle-curator/SKILL.md",
+      "sha256": "1683572204e2516dfaa26d1b5af150f3f5f1b48b7d7c5c11034c64eb1a08cd3a",
+      "bytes": 3200
+    },
+    {
+      "path": ".codex/skills/waveform-cycle-curator/references/waveform-qc.md",
+      "sha256": "57c025614b18b0f068c1fb15e23d27d3aa5ffa2b417f091aa78fce677ef93ae7",
+      "bytes": 174
+    },
+    {
+      "path": "AGENTS.md",
+      "sha256": "80abc3d9b57209c0977deda88e92504dcdbf77411ee06b093866093a243df7f2",
+      "bytes": 13346
+    },
+    {
+      "path": "CLAUDE.md",
+      "sha256": "6124018decff3b5d66a67666a0e8a856cad4297f23dfc9e98d4d8ac84deaaefd",
+      "bytes": 757
+    },
+    {
+      "path": "Initial Prompt-zh.md",
+      "sha256": "4834bf4c1eb9bd6993a80c5f9b30317b680993ba327ea60c54101b4a96057164",
+      "bytes": 1501
+    },
+    {
+      "path": "LICENSE",
+      "sha256": "1126322e2cc8d165adc4c792eeb195717de2bcc7b39be1ce77959d78e87ef685",
+      "bytes": 1056
+    },
+    {
+      "path": "README.md",
+      "sha256": "2a9f8aba3570a95f636ac7b57475925f9e31d33e65f0ca9da34a098a465732e8",
+      "bytes": 6085
+    },
+    {
+      "path": "docs/workflow.md",
+      "sha256": "410c2e0a61a32ebf8ffc096c4e38e3c4286186e0fac46471553353950a3f6193",
+      "bytes": 2292
+    },
+    {
+      "path": "examples/dpu_literature/planning/research_manifest.json",
+      "sha256": "7b8d9ca181804d0579a6f58876b646934814ad2f4cadcc24340534173bd9178f",
+      "bytes": 666
+    },
+    {
+      "path": "examples/dpu_literature/planning/validation/split_protocol.example.json",
+      "sha256": "bae152b65b2821c5101403b70ba43a4d858711a54e1b16b2c825480b004a42a3",
+      "bytes": 721
+    },
+    {
+      "path": "examples/teng_waveform/planning/research_manifest.json",
+      "sha256": "daff391a70a0531903207a539e18aa2fa8ef0783b40faaf031434c26fb6daf95",
+      "bytes": 815
+    },
+    {
+      "path": "examples/teng_waveform/planning/validation/split_protocol.example.json",
+      "sha256": "a8f1a0b428daad9650d60e3ea1af2d1bec0fe9e5e74c21742d9e01a60abee60e",
+      "bytes": 1024
+    },
+    {
+      "path": "planning/session_config.example.json",
+      "sha256": "fd616b64fa5697c2f19b0833b96acd27dde7f9c364c4e39c2410b223842d9137",
+      "bytes": 208
+    },
+    {
+      "path": "schemas/feature_manifest.schema.json",
+      "sha256": "cf2ac946529a8c26c18f2d85f788ab90beba24c3ab99cecef376cec3de9aba26",
+      "bytes": 2301
+    },
+    {
+      "path": "schemas/model_execution_contract.schema.json",
+      "sha256": "e051a2647e11844166cc5401d6a2de73afa477acf295ec59c51f58ba108ae688",
+      "bytes": 2003
+    },
+    {
+      "path": "schemas/next_batch.schema.json",
+      "sha256": "b563864b918696fda5691090759f8b662d4bdc72d4cb9645537464880ad9704d",
+      "bytes": 716
+    },
+    {
+      "path": "schemas/research_manifest.schema.json",
+      "sha256": "e9faf32b7b37e639494d4f598a6be3f5231b735a5337cd699b862e8ec92fad7f",
+      "bytes": 1821
+    },
+    {
+      "path": "schemas/sample_registry.schema.json",
+      "sha256": "13db912ccb2e07ac1724e21c717f6402e16256457965ae13174d03daaf24cdbf",
+      "bytes": 2071
+    },
+    {
+      "path": "schemas/split_protocol.schema.json",
+      "sha256": "831638ba52ebefdbfa65b6819f345b0426a4f3810e39b643800eaeef63c5a4a3",
+      "bytes": 2762
+    },
+    {
+      "path": "schemas/validation_report.schema.json",
+      "sha256": "9313bdcd8f348f38913e58cef2431c0d0bbe0c082959b5a99b9b69d7d408b43e",
+      "bytes": 686
+    },
+    {
+      "path": "scripts/check_group_leakage.py",
+      "sha256": "351e24b5cdce99f8601c5b44ef107261eb16421a5e6405301c0ca2a7d90ffe7f",
+      "bytes": 1882
+    },
+    {
+      "path": "scripts/init_workspace.py",
+      "sha256": "a5d743e6fa7380c3de2600bd7ae475cf8ba4fa089668916d4011aeeeeed47d7e",
+      "bytes": 2110
+    },
+    {
+      "path": "scripts/validate_model_execution_contract.py",
+      "sha256": "97a5e889c8e945c0349ab5a1c183f3d2d5327ee5aa3fa3fabc5f05828eb077c0",
+      "bytes": 2179
+    },
+    {
+      "path": "scripts/validate_research_manifest.py",
+      "sha256": "e525508870e60c9b04a45ccda9f8a34b316b8386e0ef748dd83f271e43ed5568",
+      "bytes": 2479
+    },
+    {
+      "path": "tests/validate_skill_tree.py",
+      "sha256": "b8ad00f1c2a550c5697c26c86f11cf0cd283eb0ebef4ba19400f4d30394161f6",
+      "bytes": 2218
+    }
+  ]
+}

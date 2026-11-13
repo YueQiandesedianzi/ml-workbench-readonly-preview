@@ -1,0 +1,110 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Feature Manifest",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "features"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "integer"
+    },
+    "feature_set_id": {
+      "type": "string"
+    },
+    "features": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "source_type",
+          "unit",
+          "computation_scope",
+          "leakage_status"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "source_type": {
+            "enum": [
+              "measured",
+              "declared",
+              "derived",
+              "learned",
+              "proxy"
+            ]
+          },
+          "definition": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "formula": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "unit": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "source_fields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "physical_meaning": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "assumptions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "valid_range": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "computation_scope": {
+            "enum": [
+              "raw_fixed",
+              "inner_train_only",
+              "outer_train_only",
+              "external_pretrained",
+              "not_applicable"
+            ]
+          },
+          "missing_rule": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "leakage_status": {
+            "enum": [
+              "PASS",
+              "CONDITIONAL",
+              "FAIL",
+              "UNREVIEWED"
+            ]
+          }
+        }
+      }
+    }
+  },
+  "additionalProperties": true
+}

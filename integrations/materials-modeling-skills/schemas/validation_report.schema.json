@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Small Sample Benchmark Summary",
+  "type": "object",
+  "required": [
+    "protocol_id",
+    "feature_set_id",
+    "models",
+    "negative_controls",
+    "verdict"
+  ],
+  "properties": {
+    "protocol_id": {
+      "type": "string"
+    },
+    "feature_set_id": {
+      "type": "string"
+    },
+    "models": {
+      "type": "array"
+    },
+    "negative_controls": {
+      "type": "array"
+    },
+    "subgroup_results": {
+      "type": "array"
+    },
+    "verdict": {
+      "enum": [
+        "PASS",
+        "CONDITIONAL",
+        "FAIL",
+        "AWAITING_HUMAN"
+      ]
+    }
+  },
+  "additionalProperties": true
+}

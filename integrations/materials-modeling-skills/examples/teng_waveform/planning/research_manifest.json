@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "project_id": "blendpet-teng-v6",
+  "domain_profile": "waveform_teng",
+  "current_gate": "R3",
+  "status": "protocol_draft",
+  "inference_target": "unseen_series",
+  "artifacts": {
+    "sample_registry": "data/registry/sample_registry.csv",
+    "cycle_registry": "data/registry/cycle_registry.csv",
+    "split_protocol": "planning/validation/split_protocol.json"
+  },
+  "allowed": {
+    "feature_building": false,
+    "model_training": false,
+    "external_claims": false,
+    "next_batch_design": false,
+    "paper_claim_freeze": false
+  },
+  "blockers": [
+    "45/10/60 percent series roles require human freeze"
+  ],
+  "next_action": {
+    "owner": "human",
+    "skill": "validation-protocol-freezer",
+    "reason": "staged retraining and final blind roles are not yet immutable"
+  }
+}

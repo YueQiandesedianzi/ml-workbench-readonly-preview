@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="title desc">
+  <title id="title">Machine learning workbench</title>
+  <desc id="desc">Three experiment rounds connected by an event timeline.</desc>
+  <rect x="3" y="3" width="58" height="58" rx="14" fill="#175e63"/>
+  <path d="M17 18v29" fill="none" stroke="#a9ded3" stroke-width="3" stroke-linecap="round"/>
+  <path d="M24 45l10-9 10-11" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="17" cy="18" r="4" fill="#f6d78a"/>
+  <circle cx="17" cy="47" r="4" fill="#a9ded3"/>
+  <circle cx="24" cy="45" r="4" fill="#fff"/>
+  <circle cx="34" cy="36" r="4" fill="#fff"/>
+  <path d="M39 17h9M39 24h6M43 44h6" fill="none" stroke="#a9ded3" stroke-width="3" stroke-linecap="round"/>
+  <circle cx="44" cy="25" r="4" fill="#f6d78a"/>
+</svg>

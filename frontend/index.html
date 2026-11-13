@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="六个机器学习探索案例的事件回放：方案、实验、结论与决策。" />
+  <title>探索工作台 · ML Research Log</title>
+  <link rel="icon" href="data:," />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></div>
+      <div>
+        <div class="brand-name">探索工作台</div>
+        <div class="brand-sub">ML RESEARCH LOG</div>
+      </div>
+    </div>
+    <div class="sidebar-intro">从实验结果，回到每一次<br />假设与决策。</div>
+    <div id="projectNav" class="project-nav hidden">
+      <div class="sidebar-label"><span>真实项目</span><span>MMS</span></div>
+      <button type="button" id="projectEntry" class="project-entry">
+        <span class="project-dot" aria-hidden="true"></span>
+        <span class="project-text"><strong id="projectName">MMS 项目</strong><small id="projectGate">门禁 —</small></span>
+      </button>
+    </div>
+    <div class="sidebar-label"><span>案例档案</span><span id="caseTotal">06</span></div>
+    <nav id="caseList" class="case-list" aria-label="研究案例"></nav>
+    <div class="sidebar-foot">
+      <div class="archive-state"><span class="status-dot"></span>只读档案模式</div>
+      <p>六份事件快照 · 192 条记录<br />本地回放，无写入接口</p>
+      <span class="version">READ ONLY / V0.1</span>
+    </div>
+  </aside>
+
+  <div class="mobile-casebar">
+    <div class="mobile-brand"><span class="status-dot"></span>ML RESEARCH LOG</div>
+    <label for="mobileCaseSelect">切换案例</label>
+    <select id="mobileCaseSelect" aria-label="切换研究案例"></select>
+  </div>
+
+  <main class="main">
+    <header class="topbar case-surface">
+      <div class="case-heading">
+        <div class="eyebrow">EXPLORATION LOG <span class="eyebrow-separator">/</span> CASE <span id="caseIndex">01</span></div>
+        <h1 id="caseTitle">正在载入研究档案…</h1>
+        <p id="caseDesc" class="case-desc">从事件日志重建方案、实验、结论与决策。</p>
+      </div>
+      <div class="topbar-actions">
+        <span class="readonly-chip"><span class="status-dot"></span>事件源 · 只读</span>
+        <button id="helpBtn" class="help-button" type="button">使用指南 <span aria-hidden="true">↗</span></button>
+      </div>
+    </header>
+
+    <section id="stats" class="stats case-surface" aria-label="案例摘要"></section>
+
+    <section class="panel trend-panel case-surface" aria-labelledby="chartTitle">
+      <div class="chart-header">
+        <div>
+          <div class="section-kicker">PERFORMANCE</div>
+          <h2 id="chartTitle">探索指标趋势</h2>
+          <p id="chartSubtitle" class="section-subtitle">每个点代表该轮候选实验的最佳结果</p>
+        </div>
+        <div id="metricChoices" class="metric-choices" aria-label="选择指标"></div>
+      </div>
+      <div id="trend" class="trend"></div>
+      <div id="caseInsight" class="case-insight"></div>
+    </section>
+
+    <div class="workspace-grid case-surface">
+      <section class="panel rounds-panel" aria-labelledby="roundsTitle">
+        <div class="panel-head">
+          <div>
+            <div class="section-kicker">RESEARCH TRAIL</div>
+            <h2 id="roundsTitle">探索轮次</h2>
+          </div>
+          <button id="toggleRounds" class="mini-btn" type="button">全部展开</button>
+        </div>
+        <div id="rounds" class="rounds"></div>
+      </section>
+
+      <aside class="panel events-panel" aria-labelledby="eventsTitle">
+        <div class="panel-head">
+          <div>
+            <div class="section-kicker">EVENT LEDGER</div>
+            <h2 id="eventsTitle">事件账本</h2>
+          </div>
+          <span id="eventCount" class="count-label">0 条</span>
+        </div>
+        <div id="evFilters" class="ev-filters" aria-label="过滤事件"></div>
+        <div id="events" class="events"></div>
+      </aside>
+    </div>
+
+    <section id="gateView" class="gate-view hidden" aria-labelledby="gateTitle">
+      <header class="gate-head">
+        <div class="eyebrow">MATERIALS MODELING SKILLS <span class="eyebrow-separator">/</span> READ ONLY</div>
+        <h1 id="gateTitle">项目门禁</h1>
+        <p id="gateSubtitle" class="case-desc">正在读取 research_manifest.json…</p>
+        <div class="gate-warning" role="note"><span aria-hidden="true">i</span><p id="gateWarningText">门禁位置由 research_manifest.current_gate 推断，不等于已验收；验收结论以工件与校验输出为准。</p></div>
+        <button type="button" id="backToCases" class="mini-btn">← 返回案例档案</button>
+      </header>
+
+      <div id="gateMeta" class="gate-meta"></div>
+      <div id="gateBoard" class="gate-board" aria-label="R0-R11 门禁"></div>
+
+      <div class="gate-columns">
+        <section class="panel gate-panel">
+          <div class="panel-head"><div><div class="section-kicker">BLOCKERS</div><h2>阻塞与下一步</h2></div></div>
+          <div id="gateBlockers" class="gate-body"></div>
+        </section>
+        <section class="panel gate-panel">
+          <div class="panel-head"><div><div class="section-kicker">VALIDATORS</div><h2>校验输出</h2></div></div>
+          <div id="gateValidators" class="gate-body"></div>
+        </section>
+      </div>
+
+      <section class="panel gate-panel">
+        <div class="panel-head"><div><div class="section-kicker">CANONICAL ARTIFACTS</div><h2>工件存在性与哈希</h2></div></div>
+        <div class="gate-body">
+          <div id="gateArtifacts"></div>
+          <div id="artifactPreview" class="artifact-preview hidden"></div>
+        </div>
+      </section>
+
+      <section class="panel gate-panel">
+        <div class="panel-head"><div><div class="section-kicker">HUMAN DECISIONS</div><h2>人类决策记录</h2></div></div>
+        <div id="gateDecisions" class="gate-body"></div>
+      </section>
+
+      <footer class="preview-note">
+        <span class="note-mark" aria-hidden="true">i</span>
+        <div><strong>关于真实项目视图</strong><p>这里只呈现 canonical 工件的存在性、哈希与快照自带校验脚本的输出，不写入项目、不代替研究者判断门禁是否通过。</p></div>
+        <span class="note-tag">MMS V0.2</span>
+      </footer>
+    </section>
+
+    <footer class="preview-note case-surface">
+      <span class="note-mark" aria-hidden="true">i</span>
+      <div><strong>关于这份只读档案</strong><p>六个真实执行的建模探索原型，以策展事件快照呈现。这里不是完整的自主科研平台；无在线训练、人工写入或远端 Agent 执行。</p></div>
+      <span class="note-tag">192 EVENTS</span>
+    </footer>
+    <noscript><p class="empty">本页面的案例回放需要启用 JavaScript。</p></noscript>
+  </main>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <div id="helpModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="helpTitle">
+    <div class="modal-card">
+      <div class="modal-head"><h3 id="helpTitle">如何阅读这份研究档案</h3><button id="helpClose" class="close-button" type="button" aria-label="关闭指南">×</button></div>
+      <div class="modal-body">
+        <div class="guide-step"><span>01</span><div><h4>先看趋势</h4><p>选择需要比较的指标。纵轴按当前数据范围缩放，横轴是探索轮次；每轮包含多个实验时只画该轮最佳值。</p></div></div>
+        <div class="guide-step"><span>02</span><div><h4>再看探索过程</h4><p>展开轮次，阅读本轮方案、候选实验、结论与决策。数值条只在同一指标内用于辅助比较，具体数值以标签为准。</p></div></div>
+        <div class="guide-step"><span>03</span><div><h4>最后追溯证据</h4><p>右侧事件账本按时间列出全部事件，可按类型过滤。手机和窄屏可通过顶部下拉框切换案例。</p></div></div>
+        <div class="guide-boundary"><strong>边界说明</strong><p>“已复算”指原型脚本对实验函数的再次计算，不等于完整代码、依赖与环境已锁定。所有内容来自静态案例快照。</p></div>
+      </div>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

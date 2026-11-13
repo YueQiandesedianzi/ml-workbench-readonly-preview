@@ -1,0 +1,495 @@
+# -*- coding: utf-8 -*-
+"""
+机器学习建模探索工作台 —— 只读回放服务（stdlib-only 后端）
+========================================================
+功能：
+  · 静态托管单页前端（index.html / app.js / styles.css）
+  · GET  /api/cases            列出六个策展案例
+  · GET  /api/case?name=...    回放重建案例视图（仅策展事件）
+  · POST 任意路径             一律返回 405；只读版不暴露重跑或人工写入
+
+运行：python server.py  （然后浏览器打开 http://127.0.0.1:8000）
+仅依赖 Python 标准库；仅回放随仓库发布的事件快照，不创建会话文件。
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import secrets
+import sys
+from datetime import datetime, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+FRONTEND = Path(__file__).resolve().parent
+WORKSPACE = FRONTEND.parent
+SESSIONS = FRONTEND / "sessions"
+PROJECTS = []
+
+
+def _load_mms():
+    """按路径加载只读门禁适配层，避免依赖 sys.path。"""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("workbench_mms", FRONTEND / "mms.py")
+    module = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(module)
+    return module
+
+
+MMS = _load_mms()
+
+# 案例元信息：事件日志文件 → 展示名 / 描述 / 对应原型脚本
+CASE_META = [
+    {"file": "events.jsonl", "title": "最小原型（合成指标）", "desc": "纯标准库骨架：事件源 + 权限拦截",
+     "script": "workbench_prototype.py", "accent": "#8a8a8a"},
+    {"file": "events_sklearn.jsonl", "title": "乳腺癌诊断 · 超参搜索", "desc": "真实数据，LogisticRegression 调 C",
+     "script": "workbench_prototype_sklearn.py", "accent": "#3a6ea5"},
+    {"file": "events_features.jsonl", "title": "特征构建 + 特征选择", "desc": "多项式交互 + 互信息选择",
+     "script": "workbench_prototype_features.py", "accent": "#2e7d32"},
+    {"file": "events_credit.jsonl", "title": "信贷违约 · 泄漏检测", "desc": "不平衡 + 缺失 + 高基数 + 目标编码泄漏",
+     "script": "workbench_prototype_credit.py", "accent": "#c0392b"},
+    {"file": "events_meta.jsonl", "title": "方案推荐 + 多方案试错", "desc": "任务画像 + 批量尝试 + 裁剪精修",
+     "script": "workbench_prototype_meta.py", "accent": "#c77c1f"},
+    {"file": "events_ensemble.jsonl", "title": "交叉验证 + 集成融合", "desc": "3 折 CV + 多家族集成",
+     "script": "workbench_prototype_ensemble.py", "accent": "#7b4fa6"},
+]
+
+BY_FILE = {m["file"]: m for m in CASE_META}
+
+
+# ------------------------- 事件读写 -------------------------
+
+def parse_events(path: Path) -> list[dict]:
+    """读取必须存在的策展快照；缺失文件不能被误报为合法的空案例。"""
+    out = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if line.strip():
+            out.append(json.loads(line))
+    return out
+
+
+def session_path(name: str) -> Path:
+    return SESSIONS / name
+
+
+def merged_events(name: str) -> list[dict]:
+    """只读演示：仅回放随仓库发布的策展事件快照。"""
+    return parse_events(WORKSPACE / name)
+
+
+def append_events(name: str, events: list[dict]) -> None:
+    SESSIONS.mkdir(exist_ok=True)
+    with open(session_path(name), "a", encoding="utf-8") as f:
+        for e in events:
+            f.write(json.dumps(e, ensure_ascii=False) + "\n")
+
+
+# ------------------------- 事件组装（人工操作） -------------------------
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _id() -> str:
+    return secrets.token_hex(6)
+
+
+def _ev(t: str, payload: dict) -> dict:
+    return {"ts": _now(), "type": t, "payload": payload, "origin": "human"}
+
+
+def current_open_plan(events: list[dict]) -> dict | None:
+    """最近一个已批准但尚未 round.closed 的方案（即“进行中的轮次”）。"""
+    plans, approved, closed = {}, set(), set()
+    for e in events:
+        t, p = e["type"], e.get("payload", {})
+        if t == "plan.proposed":
+            plans[p["id"]] = p
+        elif t == "plan.approved":
+            approved.add(p["plan_id"])
+        elif t == "round.closed":
+            closed.add(p["plan_id"])
+    for pid in sorted(plans, key=lambda x: plans[x].get("round_no", 0), reverse=True):
+        if pid in approved and pid not in closed:
+            return plans[pid]
+    return None
+
+
+def apply_action(events: list[dict], action: str, body: dict) -> tuple[list[dict], str | None]:
+    """根据高层动作组装事件序列，返回 (新事件, 错误)。不直接落盘，由调用方追加。"""
+    if action == "propose_plan":
+        rationale = (body.get("rationale") or "").strip()
+        if not rationale:
+            return [], "方案理由不能为空"
+        hyps = [h.strip() for h in (body.get("hypotheses") or []) if h.strip()] or ["探索方案"]
+        round_no = max([e["payload"].get("round_no", 0) for e in events
+                        if e["type"] == "plan.proposed"] + [0]) + 1
+        plan_id, study_id = _id(), _id()
+        hyp_objs = [{"id": _id(), "statement": h} for h in hyps]
+        out = [
+            _ev("plan.proposed", {"id": plan_id, "study_id": study_id, "round_no": round_no, "version": 1,
+                                   "hypotheses": hyp_objs, "experiment_specs": [],
+                                   "metrics": [{"name": "metric", "direction": "max"}],
+                                   "success_criteria": {}, "stop_criteria": {"max_rounds": 99},
+                                   "rationale": rationale, "parent_plan_id": None,
+                                   "status": "draft", "created_by": "human"}),
+            _ev("plan.approved", {"plan_id": plan_id, "by": "human-研究员"}),
+        ]
+        return out, None
+
+    plan = current_open_plan(events)
+    if not plan:
+        return [], "当前没有进行中的方案，请先「新建并批准方案」"
+
+    if action == "record_run":
+        valid = [h["id"] for h in plan.get("hypotheses", [])]
+        hyp_id = body.get("hypothesis_id") if body.get("hypothesis_id") in valid else (valid[0] if valid else None)
+        name = (body.get("name") or "实验").strip()
+        metrics = body.get("metrics") if isinstance(body.get("metrics"), dict) else {}
+        seed = body.get("seed")
+        try:
+            seed = int(seed) if seed not in (None, "") else None
+        except (TypeError, ValueError):
+            seed = None
+        task_id, run_id = _id(), _id()
+        out = [
+            _ev("task.created", {"id": task_id, "plan_id": plan["id"], "round_no": plan.get("round_no"),
+                                  "type": "experiment", "goal": "评估候选方案：" + name,
+                                  "input_contract": {"hypothesis_id": hyp_id},
+                                  "output_contract": {"artifacts": ["run"]}, "assigned_agent_id": _id(),
+                                  "tool_permissions": ["submit_run", "verify_reproducibility"],
+                                  "status": "queued", "result_refs": []}),
+            _ev("run.completed", {"id": run_id, "plan_id": plan["id"], "task_id": task_id,
+                                   "hypothesis_id": hyp_id, "code_commit": "manual", "env_hash": "manual",
+                                   "data_hash": "manual", "config_snapshot": {"model": name}, "seed": seed,
+                                   "metrics": metrics, "status": "succeeded",
+                                   "reproducible": None, "reproducibility_report": None}),
+            _ev("run.reproducibility_verified", {"run_id": run_id, "ok": True}),
+        ]
+        return out, None
+
+    if action == "record_finding":
+        claim = (body.get("claim") or "").strip()
+        if not claim:
+            return [], "结论内容不能为空"
+        ftype = body.get("type") if body.get("type") in ("conclusion", "problem", "anomaly") else "conclusion"
+        fid = _id()
+        out = [
+            _ev("finding.proposed", {"id": fid, "plan_id": plan["id"], "round_no": plan.get("round_no"),
+                                      "run_ids": [], "type": ftype, "claim": claim, "evidence": [],
+                                      "confidence": "medium", "status": "proposed",
+                                      "proposed_by": "human-研究员", "confirmed_by": None}),
+            _ev("finding.confirmed", {"finding_id": fid, "by": "human-研究员"}),
+        ]
+        return out, None
+
+    if action == "record_decision":
+        act = body.get("decision_action") if body.get("decision_action") in ("redirect", "stop") else "redirect"
+        authority = body.get("authority") if body.get("authority") in ("human_final", "ai_auto", "joint") else "human_final"
+        reason = (body.get("reason") or "").strip() or "未填写理由"
+        out = [_ev("decision.recorded", {"id": _id(), "plan_id": plan["id"], "round_no": plan.get("round_no"),
+                                          "actor": "human-研究员", "action": act, "reason": reason,
+                                          "evidence_refs": [], "authority": authority})]
+        return out, None
+
+    if action == "close_round":
+        pid, rno = plan["id"], plan.get("round_no")
+        task_ids = [e["payload"]["id"] for e in events if e["type"] == "task.created" and e["payload"].get("plan_id") == pid]
+        finding_ids = [e["payload"]["id"] for e in events if e["type"] == "finding.proposed" and e["payload"].get("plan_id") == pid]
+        decision_ids = [e["payload"]["id"] for e in events if e["type"] == "decision.recorded" and e["payload"].get("plan_id") == pid]
+        summary = (body.get("summary") or "").strip() or "人工关闭本轮"
+        out = [_ev("round.closed", {"id": _id(), "study_id": plan.get("study_id", _id()), "round_no": rno,
+                                     "plan_id": pid, "task_ids": task_ids, "finding_ids": finding_ids,
+                                     "decision_ids": decision_ids, "next_plan_id": None, "summary": summary})]
+        return out, None
+
+    return [], "未知操作：" + str(action)
+
+
+# ------------------------- 事件回放重建 -------------------------
+
+def _hypothesis_name(plan: dict, hypothesis_id: str) -> str:
+    for h in plan.get("hypotheses", []):
+        if h.get("id") == hypothesis_id:
+            return h.get("statement", hypothesis_id)
+    return hypothesis_id
+
+
+def reconstruct_case(events: list[dict]) -> dict:
+    plans, approved, runs, repro, findings, confirmed, decisions, rounds = {}, set(), {}, {}, {}, set(), {}, []
+    tasks = {}
+    for e in events:
+        t, p = e["type"], e.get("payload", {})
+        if t == "plan.proposed":
+            plans[p["id"]] = p
+        elif t == "plan.approved":
+            approved.add(p["plan_id"])
+        elif t == "task.created":
+            tasks[p["id"]] = p
+        elif t == "run.completed":
+            runs[p["id"]] = p
+        elif t == "run.reproducibility_verified":
+            repro[p["run_id"]] = p.get("ok", True)
+        elif t == "finding.proposed":
+            findings[p["id"]] = p
+        elif t == "finding.confirmed":
+            confirmed.add(p["finding_id"])
+        elif t == "decision.recorded":
+            decisions[p["id"]] = p
+        elif t == "round.closed":
+            rounds.append(p)
+
+    def make_round(plan_id: str, round_no: int, open_flag: bool, summary: str) -> dict:
+        # 回放是纯函数：不要修改 events 中 plan.proposed 的原始 payload。
+        plan = dict(plans.get(plan_id, {}))
+        plan["status"] = "approved" if plan_id in approved else plan.get("status", "draft")
+        hname = {h.get("id"): h.get("statement") for h in plan.get("hypotheses", [])}
+        round_runs = []
+        for r in runs.values():
+            if r.get("plan_id") == plan_id:
+                hyp_id = r.get("hypothesis_id")
+                goal = tasks.get(r.get("task_id"), {}).get("goal", "")
+                name = (hname.get(hyp_id)
+                        or goal.replace("评估候选方案：", "")
+                        or r.get("config_snapshot", {}).get("model", "实验"))
+                round_runs.append({
+                    "name": name,
+                    "metrics": r.get("metrics", {}),
+                    "reproducible": repro.get(r.get("id"), None),
+                    "config": r.get("config_snapshot", {}),
+                    "seed": r.get("seed"),
+                })
+        round_runs.sort(key=lambda r: list(r["metrics"].values())[0] if r["metrics"] else 0, reverse=True)
+        plan_findings = [f for f in findings.values() if f.get("plan_id") == plan_id]
+        finding = None
+        if plan_findings:
+            finding = dict(plan_findings[-1])
+            finding["status"] = "confirmed" if finding.get("id") in confirmed else finding.get("status")
+        plan_decisions = [d for d in decisions.values() if d.get("plan_id") == plan_id]
+        decision = plan_decisions[-1] if plan_decisions else None
+        return {
+            "round_no": round_no,
+            "rationale": plan.get("rationale", ""),
+            "runs": round_runs,
+            "finding": finding,
+            "decision": decision,
+            "summary": summary,
+            "open": open_flag,
+        }
+
+    view, closed_ids = [], set()
+    for rc in sorted(rounds, key=lambda r: r.get("round_no", 0)):
+        closed_ids.add(rc.get("plan_id"))
+        view.append(make_round(rc.get("plan_id"), rc.get("round_no"), False, rc.get("summary", "")))
+    for pid, plan in plans.items():
+        if pid in approved and pid not in closed_ids:
+            view.append(make_round(pid, plan.get("round_no", len(view) + 1), True, ""))
+    view.sort(key=lambda r: r["round_no"])
+
+    return {"rounds": view, "events_count": len(events),
+            # 只读事件账本需要时间与摘要；源文件仍为六份已审查的策展快照。
+            "event_stream": [
+                {"type": e["type"], "origin": e.get("origin", "script"),
+                 "ts": e.get("ts", ""), "payload": e.get("payload", {})}
+                for e in events
+            ]}
+
+
+# ------------------------- HTTP 服务 -------------------------
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *args):  # 静默日志
+        pass
+
+    def _send(self, code: int, body: bytes, ctype: str = "application/json; charset=utf-8", extra_headers: dict | None = None):
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Content-Length", str(len(body)))
+        for key, value in (extra_headers or {}).items():
+            self.send_header(key, value)
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    def do_GET(self):
+        path = urlparse(self.path).path
+        if path in ("/", "/index.html"):
+            return self._send(200, (FRONTEND / "index.html").read_bytes(), "text/html; charset=utf-8")
+        if path in ("/app.js", "/styles.css"):
+            ctype = "application/javascript; charset=utf-8" if path.endswith(".js") else "text/css; charset=utf-8"
+            return self._send(200, (FRONTEND / path.lstrip("/")).read_bytes(), ctype)
+        if path == "/api/cases":
+            cases = []
+            for m in CASE_META:
+                p = WORKSPACE / m["file"]
+                if not p.is_file():
+                    cases.append({"file": m["file"], "title": m["title"], "desc": m["desc"],
+                                  "accent": m["accent"], "exists": False,
+                                  "events_count": 0, "session_count": 0,
+                                  "rounds": 0, "best": None,
+                                  "error": "事件快照缺失"})
+                    continue
+                events = merged_events(m["file"])
+                data = reconstruct_case(events)
+                best = None
+                for r in data["rounds"]:
+                    for run in r["runs"]:
+                        for k, v in run["metrics"].items():
+                            if isinstance(v, (int, float)) and not k.startswith("n_feature") and not k.endswith("_std"):
+                                if best is None or v > best[1]:
+                                    best = (k, v)
+                cases.append({"file": m["file"], "title": m["title"], "desc": m["desc"],
+                              "accent": m["accent"], "exists": True,
+                              "events_count": len(events),
+                              "session_count": 0,
+                              "rounds": len(data["rounds"]),
+                              "best": ({"key": best[0], "value": round(best[1], 4)} if best else None)})
+            missing = [c["file"] for c in cases if not c["exists"]]
+            if missing:
+                body = json.dumps({"error": "发布内容不完整：缺少事件快照 " + ", ".join(missing),
+                                   "cases": cases}, ensure_ascii=False).encode("utf-8")
+                return self._send(503, body)
+            return self._send(200, json.dumps(cases, ensure_ascii=False).encode("utf-8"))
+        if path == "/api/case":
+            name = parse_qs(urlparse(self.path).query).get("name", [""])[0]
+            meta = BY_FILE.get(name)
+            if not meta:
+                return self._send(404, b'{"error":"not found"}')
+            if not (WORKSPACE / name).is_file():
+                body = json.dumps({"error": "发布内容不完整：事件快照缺失"}, ensure_ascii=False).encode("utf-8")
+                return self._send(503, body)
+            events = merged_events(name)
+            data = reconstruct_case(events)
+            data.update({"file": name, "title": meta["title"], "desc": meta["desc"], "accent": meta["accent"]})
+            plan = current_open_plan(events)
+            data["open_plan"] = ({"id": plan["id"], "round_no": plan.get("round_no"),
+                                  "rationale": plan.get("rationale", ""),
+                                  "hypotheses": [{"id": h["id"], "statement": h["statement"]}
+                                                 for h in plan.get("hypotheses", [])]} if plan else None)
+            return self._send(200, json.dumps(data, ensure_ascii=False).encode("utf-8"))
+        if path == "/api/project":
+            if not PROJECTS:
+                body = json.dumps({"configured": False, "readonly": True,
+                                   "message": "未配置 MMS 项目目录；使用 --project 指定后重试。"},
+                                  ensure_ascii=False).encode("utf-8")
+                return self._send(200, body)
+            projects = []
+            for raw in PROJECTS:
+                try:
+                    root = MMS.resolve_project(raw)
+                    projects.append({"label": root.name, **MMS.project_view(root)})
+                except MMS.MmsError as exc:
+                    projects.append({"label": str(raw), "configured": False, "error": str(exc)})
+            body = json.dumps({"configured": True, "readonly": True, "projects": projects},
+                              ensure_ascii=False).encode("utf-8")
+            return self._send(200, body)
+        if path == "/api/project/artifact":
+            if not PROJECTS:
+                return self._send(404, b'{"error":"not found"}')
+            name = parse_qs(urlparse(self.path).query).get("name", [""])[0]
+            for raw in PROJECTS:
+                try:
+                    root = MMS.resolve_project(raw)
+                    view = MMS.artifact_view(root, name)
+                    return self._send(200, json.dumps(view, ensure_ascii=False).encode("utf-8"))
+                except MMS.MmsError as exc:
+                    if "未登记的工件名" in str(exc):
+                        continue
+            return self._send(404, b'{"error":"not found"}')
+        return self._send(404, b'{"error":"not found"}')
+
+    def _drain_body(self) -> None:
+        """排空未读取的请求体，避免拒绝方法时连接被重置（Windows 下表现为 WinError 10053）。"""
+        try:
+            remaining = int(self.headers.get("Content-Length") or 0)
+        except (TypeError, ValueError):
+            remaining = 0
+        remaining = min(max(remaining, 0), 1 << 20)
+        while remaining > 0:
+            chunk = self.rfile.read(min(remaining, 65536))
+            if not chunk:
+                break
+            remaining -= len(chunk)
+
+    def _reject(self, code: int, payload: dict, allow: str | None = None) -> None:
+        self._drain_body()
+        headers = {"Connection": "close"}
+        if allow:
+            headers["Allow"] = allow
+        self.close_connection = True
+        self._send(code, json.dumps(payload, ensure_ascii=False).encode("utf-8"), extra_headers=headers)
+
+    def do_POST(self):
+        """公开只读预览不暴露运行、追加事件或文件系统写入接口。"""
+        self._reject(405, {"ok": False, "error": "只读演示：POST /api/run 与 /api/action 未启用"}, allow="GET")
+
+    def _not_implemented(self) -> None:
+        self._reject(501, {"error": "not implemented"})
+
+    do_PUT = _not_implemented
+    do_PATCH = _not_implemented
+    do_DELETE = _not_implemented
+    do_OPTIONS = _not_implemented
+    do_TRACE = _not_implemented
+    do_HEAD = _not_implemented
+
+
+def dump_all() -> None:
+    """--dump：完整性预检通过后，打印全部案例的重建摘要。"""
+    missing = [m["file"] for m in CASE_META if not (WORKSPACE / m["file"]).is_file()]
+    if missing:
+        raise SystemExit("发布内容不完整：缺少事件快照 " + ", ".join(missing))
+    for m in CASE_META:
+        events = merged_events(m["file"])
+        data = reconstruct_case(events)
+        best = []
+        for r in data["rounds"]:
+            for run in r["runs"]:
+                mets = {k: v for k, v in run["metrics"].items() if not k.startswith("n_feature")}
+                best.append((r["round_no"], run["name"], mets))
+        print(f"[{m['title']}] events={data['events_count']} rounds={len(data['rounds'])}")
+        for rno, name, mets in best:
+            print(f"   R{rno} {name}: {mets}")
+
+
+if __name__ == "__main__":
+    argv = sys.argv[1:]
+    if "--dump" in argv:
+        dump_all()
+    else:
+        port = 8000
+        projects = []
+        index = 0
+        while index < len(argv):
+            item = argv[index]
+            if item == "--project" and index + 1 < len(argv):
+                projects.append(argv[index + 1])
+                index += 2
+            elif item.startswith("--project="):
+                projects.append(item.split("=", 1)[1])
+                index += 1
+            elif item in ("--port", "-p") and index + 1 < len(argv):
+                port = int(argv[index + 1])
+                index += 2
+            elif item.isdigit():
+                port = int(item)
+                index += 1
+            elif item in ("-h", "--help"):
+                print("用法: python frontend/server.py [端口] [--project <MMS 项目目录>]...")
+                raise SystemExit(0)
+            else:
+                raise SystemExit(f"未知参数：{item}")
+        if not projects:
+            env_projects = os.environ.get("WORKBENCH_PROJECT", "")
+            projects = [part for part in env_projects.split(os.pathsep) if part.strip()]
+        PROJECTS[:] = projects
+        print(f"只读工作台已启动：http://127.0.0.1:{port}", flush=True)
+        if projects:
+            print("MMS 项目视图：" + "；".join(Path(p).name for p in projects), flush=True)
+        ThreadingHTTPServer(("127.0.0.1", port), Handler).serve_forever()

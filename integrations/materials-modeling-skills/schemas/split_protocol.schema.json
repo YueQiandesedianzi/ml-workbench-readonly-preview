@@ -1,0 +1,142 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Validation Split Protocol",
+  "type": "object",
+  "required": [
+    "protocol_id",
+    "inference_target",
+    "outer_split",
+    "inner_split",
+    "pipeline_scope",
+    "blind_sets",
+    "status"
+  ],
+  "properties": {
+    "protocol_id": {
+      "type": "string"
+    },
+    "inference_target": {
+      "enum": [
+        "unseen_cycle",
+        "unseen_measurement",
+        "unseen_specimen",
+        "unseen_batch",
+        "unseen_formulation",
+        "unseen_series",
+        "unseen_paper",
+        "unseen_chemistry_family",
+        "interpolation_only",
+        "custom"
+      ]
+    },
+    "outer_split": {
+      "type": "object",
+      "required": [
+        "strategy",
+        "group_keys"
+      ],
+      "properties": {
+        "strategy": {
+          "type": "string"
+        },
+        "group_keys": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1
+        },
+        "held_out_groups": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "n_splits": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      }
+    },
+    "inner_split": {
+      "type": "object"
+    },
+    "pipeline_scope": {
+      "type": "object",
+      "required": [
+        "preprocessing",
+        "feature_selection",
+        "augmentation",
+        "representation_learning"
+      ],
+      "properties": {
+        "preprocessing": {
+          "enum": [
+            "inner_train_only",
+            "fixed_external_rule",
+            "not_applicable"
+          ]
+        },
+        "feature_selection": {
+          "enum": [
+            "inner_train_only",
+            "predeclared",
+            "not_applicable"
+          ]
+        },
+        "augmentation": {
+          "enum": [
+            "inner_train_only",
+            "disabled",
+            "not_applicable"
+          ]
+        },
+        "representation_learning": {
+          "enum": [
+            "inner_train_only",
+            "pretrained_external",
+            "disabled",
+            "not_applicable"
+          ]
+        }
+      }
+    },
+    "blind_sets": {
+      "type": "array"
+    },
+    "metrics": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "status": {
+      "enum": [
+        "DRAFT",
+        "FROZEN",
+        "SUPERSEDED"
+      ]
+    },
+    "frozen_at": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "frozen_by": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "protocol_hash": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "additionalProperties": true
+}

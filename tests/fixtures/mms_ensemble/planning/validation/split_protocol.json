@@ -1,0 +1,33 @@
+{
+  "protocol_id": "ensemble-protocol-v1",
+  "inference_target": "custom",
+  "inference_target_definition": "泛化到未参与模型选择的 series；留出集只用于最终评估。",
+  "outer_split": {
+    "strategy": "group holdout by series_id",
+    "group_keys": [
+      "series_id"
+    ],
+    "held_out_groups": [],
+    "n_splits": 1
+  },
+  "inner_split": {
+    "strategy": "3-fold stratified CV inside outer_train",
+    "n_splits": 3
+  },
+  "pipeline_scope": {
+    "preprocessing": "inner_train_only",
+    "feature_selection": "inner_train_only",
+    "augmentation": "disabled",
+    "representation_learning": "disabled"
+  },
+  "blind_sets": [],
+  "metrics": [
+    "roc_auc",
+    "roc_auc_std",
+    "roc_auc_holdout"
+  ],
+  "status": "FROZEN",
+  "frozen_at": "2026-11-13T00:00:00+00:00",
+  "frozen_by": "human-研究员",
+  "protocol_hash": "frozen-ensemble-protocol-v1"
+}

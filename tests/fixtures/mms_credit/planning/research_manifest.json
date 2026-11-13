@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "project_id": "credit-leakage-workbench",
+  "domain_profile": "tabular_credit_synthetic",
+  "mode": "lean",
+  "current_gate": "R6",
+  "status": "contract_ready_running",
+  "inference_target": "custom",
+  "artifacts": {
+    "research_manifest": "planning/research_manifest.json",
+    "split_protocol": "planning/validation/split_protocol.json",
+    "split_assignments": "planning/validation/split_assignments.csv",
+    "model_execution_contract": "planning/model_execution_contract.json",
+    "decisions": "planning/decisions.jsonl",
+    "sample_registry": "data/registry/sample_registry.csv",
+    "lineage_graph": "data/registry/lineage_graph.json",
+    "feature_manifest": "data/features/feature_manifest.json"
+  },
+  "allowed": {
+    "feature_building": true,
+    "model_training": true,
+    "external_claims": false,
+    "next_batch_design": false,
+    "paper_claim_freeze": false
+  },
+  "blockers": [
+    "尚未记录外部验证；不得据此提出对外泛化 claim"
+  ],
+  "next_action": {
+    "owner": "human",
+    "skill": "small-sample-model-benchmarker",
+    "reason": "冻结切分已就绪，需要在同一分组协议下比较基线与候选"
+  },
+  "updated_at": "2026-11-13T00:00:00+00:00"
+}

@@ -1,0 +1,24 @@
+{
+  "name": "@local/ml-workbench-readonly",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Read-only replay of the six curated ML workbench event logs inside DeepSeek Harness.",
+  "type": "module",
+  "exports": {
+    ".": "./index.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./replay.py": "./replay.py"
+  },
+  "files": [
+    "index.js",
+    "replay.py",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "README.md"
+  ],
+  "dsh": {
+    "bundle": { "patch": "./cordis.patch.yml" }
+  }
+}

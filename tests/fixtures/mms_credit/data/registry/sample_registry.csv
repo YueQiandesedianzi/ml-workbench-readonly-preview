@@ -1,0 +1,13 @@
+row_id,source_id,formulation_id,batch_id,specimen_id,measurement_id,replicate_type,independence_unit,target_name,quality_status
+row-00000,synthetic-source,credit-formulation-1,batch-1,specimen-0,measurement-0,independent,measurement,default,usable
+row-00001,synthetic-source,credit-formulation-1,batch-1,specimen-1,measurement-1,independent,measurement,default,usable
+row-00002,synthetic-source,credit-formulation-1,batch-1,specimen-2,measurement-2,independent,measurement,default,usable
+row-00003,synthetic-source,credit-formulation-1,batch-1,specimen-3,measurement-3,independent,measurement,default,usable
+row-00004,synthetic-source,credit-formulation-1,batch-1,specimen-4,measurement-4,independent,measurement,default,usable
+row-00005,synthetic-source,credit-formulation-1,batch-1,specimen-5,measurement-5,independent,measurement,default,usable
+row-00006,synthetic-source,credit-formulation-1,batch-1,specimen-6,measurement-6,independent,measurement,default,usable
+row-00007,synthetic-source,credit-formulation-1,batch-1,specimen-7,measurement-7,independent,measurement,default,usable
+row-00008,synthetic-source,credit-formulation-1,batch-1,specimen-8,measurement-8,independent,measurement,default,usable
+row-00009,synthetic-source,credit-formulation-1,batch-1,specimen-9,measurement-9,independent,measurement,default,usable
+row-00010,synthetic-source,credit-formulation-1,batch-1,specimen-10,measurement-10,independent,measurement,default,usable
+row-00011,synthetic-source,credit-formulation-1,batch-1,specimen-11,measurement-11,independent,measurement,default,usable

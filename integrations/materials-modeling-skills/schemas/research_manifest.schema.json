@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Research Manifest",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "project_id",
+    "domain_profile",
+    "current_gate",
+    "status",
+    "allowed",
+    "blockers",
+    "next_action"
+  ],
+  "properties": {
+    "schema_version": {"type": "integer"},
+    "project_id": {"type": "string", "minLength": 1},
+    "domain_profile": {"type": "string"},
+    "mode": {"enum": ["lean", "submission"]},
+    "current_gate": {
+      "enum": ["R0", "R1", "R2", "R3", "R4", "R5", "R5.5", "R6", "R7", "R8", "R9", "R10", "R11"]
+    },
+    "status": {"type": "string"},
+    "inference_target": {
+      "type": ["string", "null"]
+    },
+    "artifacts": {
+      "type": "object",
+      "additionalProperties": {"type": "string"}
+    },
+    "allowed": {
+      "type": "object",
+      "required": [
+        "feature_building",
+        "model_training",
+        "external_claims",
+        "next_batch_design",
+        "paper_claim_freeze"
+      ],
+      "properties": {
+        "feature_building": {"type": "boolean"},
+        "model_training": {"type": "boolean"},
+        "external_claims": {"type": "boolean"},
+        "next_batch_design": {"type": "boolean"},
+        "paper_claim_freeze": {"type": "boolean"}
+      },
+      "additionalProperties": true
+    },
+    "blockers": {
+      "type": "array",
+      "items": {"type": "string"}
+    },
+    "next_action": {
+      "type": "object",
+      "required": ["owner", "skill", "reason"],
+      "properties": {
+        "owner": {"enum": ["human", "ai", "external_skill", "package_skill"]},
+        "skill": {"type": "string"},
+        "reason": {"type": "string"}
+      },
+      "additionalProperties": true
+    },
+    "updated_at": {"type": ["string", "null"]}
+  },
+  "additionalProperties": true
+}

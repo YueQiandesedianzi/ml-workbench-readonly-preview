@@ -1,0 +1,127 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Materials Sample Registry Row",
+  "type": "object",
+  "required": [
+    "row_id",
+    "source_id",
+    "formulation_id",
+    "batch_id",
+    "specimen_id",
+    "measurement_id",
+    "replicate_type",
+    "independence_unit"
+  ],
+  "properties": {
+    "row_id": {
+      "type": "string"
+    },
+    "source_id": {
+      "type": "string"
+    },
+    "paper_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "formulation_id": {
+      "type": "string"
+    },
+    "series_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "chemistry_family_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "batch_id": {
+      "type": "string"
+    },
+    "specimen_id": {
+      "type": "string"
+    },
+    "measurement_id": {
+      "type": "string"
+    },
+    "cycle_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "replicate_type": {
+      "enum": [
+        "independent",
+        "technical",
+        "derived",
+        "augmented",
+        "unknown"
+      ]
+    },
+    "independence_unit": {
+      "enum": [
+        "source",
+        "paper",
+        "chemistry_family",
+        "series",
+        "formulation",
+        "batch",
+        "specimen",
+        "measurement",
+        "cycle"
+      ]
+    },
+    "target_name": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "target_value": {
+      "type": [
+        "number",
+        "string",
+        "null"
+      ]
+    },
+    "target_unit": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "raw_file": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "raw_locator": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "quality_status": {
+      "enum": [
+        "usable",
+        "usable_with_warning",
+        "excluded",
+        "unresolved"
+      ]
+    },
+    "exclusion_reason": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "additionalProperties": true
+}

@@ -1,0 +1,54 @@
+# v0.1.0-readonly-preview（本地交付修订）
+
+发布日期：2026-11-12<br>
+状态：**本地内容交付；Git 仓库尚未创建远端 Release。**
+
+## 本次修订
+
+- 按当前源码重绘项目架构，提供可维护的 SVG、PNG 与 `scripts/_gen_architecture.py`；当前实现与目标 Super-Agent 设计分开表达。
+- 新增 `plugins/deepseek-workbench/`：在 DeepSeek Harness 中复用六案例事件与回放逻辑的**Host-only** 只读插件版；安装配置与实际验证限制见插件 README。
+- 补齐插件 README，并把插件包收敛为与实物一致的 Host-only 形态：移除指向未交付 `client.js` 与 `tests/` 的导出/文件声明，以及 `dsh.client` 段。
+- README 增加界面预览（桌面与移动端截图）与致谢小节，注明玻尔（Bohrium）token 支持；插图为合成数据案例，不含真实个人信息。
+- 新增 `integrations/materials-modeling-skills/`：上游 v0.2 只读快照（MIT，含 `MANIFEST.json` 67 文件哈希）与 `integrations/README.md` 维护规则。
+- 新增只读门禁视图：`frontend/mms.py` + `GET /api/project`、`GET /api/project/artifact`，前端“真实项目”入口呈现 R0–R11 门禁位置、allowed 开关、blockers、next_action、工件哈希与快照自带校验脚本输出；不写入项目、不提供“通过门禁”动作。
+- 新增契约驱动原型：`workbench_contract.py` 让信贷与 CV/集成两个原型读取冻结 `model_execution_contract.json`、训练前强制 `check_group_leakage.py`、在 `run.completed` 记录 `contract_id`/`protocol_hash`；未传 `--contract` 时与既有基线逐项一致。
+- 新增 `tests/test_mms_integration.py`（默认 19 项，真实契约运行由 `WORKBENCH_RUN_CONTRACTS=1` 启用）与 `scripts/make_credit_contract_fixture.py` 生成的冻结 fixture。
+- 重写根 README，补齐两种使用方式、192 条事件 / 17 轮案例索引、测试命令、架构、安全与复现边界。
+- 新增发布完整性回归：已登记快照缺失时，案例 API 返回结构化 `503`，`--dump` 在输出摘要前非零退出。
+- 修复 `reconstruct_case` 修改输入事件中方案状态的问题，回放现在不修改源事件对象。
+- 补充 HTTP 方法、路径白名单、异常输入与源事件不变性测试。
+
+## 固定内容
+
+- 六个离线原型与六份策展事件快照，共 192 条事件、17 个轮次；
+- 只读 Web 回放：案例切换、指标趋势、轮次折叠与事件过滤；
+- 目标产品设计、当前/目标架构图、ER/时序图与五个案例过程图；
+- Python 启动脚本、可移植制图脚本、依赖与忽略规则；
+- JSONL、回放、HTTP 安全边界和可选的真实原型隔离测试。
+
+## 有意的边界
+
+- 服务端不提供 `/api/run` 和 `/api/action` 的写入能力；其他写方法也不应被解释为支持写入。
+- 插件版为 Host-only 只读适配，不含 Client 页面或侧边栏入口；不调用 DeepSeek 模型、不执行训练，不开放任意文件路径或任意命令。
+- 不包含其他项目、真实用户会话、日志/PID、备份、缓存或个人凭据。
+- Super-Agent 编排、远端 Agent、自动报告与知识检索仍是目标设计，不属于本版本能力。
+- “复现”限定为已验证配置下重建演示指标，不代表 JSONL 字节级不变或已捕获真实 Git commit。
+
+## 验证记录
+
+实际执行的命令、环境、通过/跳过项和限制统一记录在 `docs/测试报告.md`，插件自身的安装和检查记录见其 README。未实际运行的浏览器 E2E、其他平台或 CI 不列为已通过。
+
+六个原型隔离重跑会验证：
+
+1. 27 / 18 / 27 / 36 / 42 / 42 条事件，共 192 条；
+2. 3 / 2 / 3 / 4 / 2 / 3 个轮次，共 17 轮；
+3. 所有 `run.completed` 指标在既定容差内一致；
+4. 原始六份 JSONL 的 SHA-256 在测试前后不变。
+
+## 正式公开发布前仍需确认
+
+1. 是否确实采用 MIT，并替换许可证版权人占位符；
+2. 最终仓库名称、作者信息、数据来源与素材授权；
+3. 在干净克隆安装并启动独立 Web 与插件版，运行全部检查；
+4. 补做浏览器 E2E 和需要的平台/版本验证；
+5. 若恢复交互或公网能力，重新完成完整安全审查。

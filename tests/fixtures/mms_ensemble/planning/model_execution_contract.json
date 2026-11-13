@@ -1,0 +1,39 @@
+{
+  "contract_id": "ensemble-contract-v1",
+  "protocol_id": "ensemble-protocol-v1",
+  "feature_set_id": "nonlinear-features-v1",
+  "task_type": "classification",
+  "targets": [
+    {
+      "name": "label",
+      "unit": null,
+      "direction": "maximize"
+    }
+  ],
+  "row_id": "row_id",
+  "split_assignments": "planning/validation/split_assignments.csv",
+  "outer_role_column": "outer_role",
+  "inner_role_column": null,
+  "group_keys": [
+    "series_id"
+  ],
+  "blind_role": null,
+  "allowed_model_families": [
+    "linear",
+    "tree"
+  ],
+  "required_package_skills": [
+    "scikit-learn"
+  ],
+  "forbidden_operations": [
+    "random_train_test_split",
+    "global_preprocessing_before_cv",
+    "blind_set_tuning"
+  ],
+  "required_outputs": [
+    "run_summary.json",
+    "fold_predictions.csv",
+    "fold_metrics.csv"
+  ],
+  "status": "READY"
+}
