@@ -1,0 +1,20 @@
+{
+  "nodes": [
+    {
+      "id": "synthetic-source",
+      "kind": "source"
+    },
+    {
+      "id": "seg-0",
+      "kind": "segment"
+    }
+  ],
+  "edges": [
+    {
+      "from": "synthetic-source",
+      "to": "seg-0",
+      "relation": "generates"
+    }
+  ],
+  "note": "合成数据：不包含任何真实客户或个人信息。"
+}

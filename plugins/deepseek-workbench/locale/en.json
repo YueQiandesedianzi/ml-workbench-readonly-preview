@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "ML workbench replay",
+    "description": "Browse six curated event replays in Harness without model calls, training, or changes to the event logs."
+  }
+}

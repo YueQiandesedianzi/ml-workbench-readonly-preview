@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Next Experiment Batch",
+  "type": "object",
+  "required": [
+    "batch_id",
+    "model_refs",
+    "constraint_set",
+    "candidates",
+    "human_status"
+  ],
+  "properties": {
+    "batch_id": {
+      "type": "string"
+    },
+    "model_refs": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "constraint_set": {
+      "type": "string"
+    },
+    "candidates": {
+      "type": "array"
+    },
+    "controls": {
+      "type": "array"
+    },
+    "human_status": {
+      "enum": [
+        "PROPOSED",
+        "APPROVED",
+        "REJECTED",
+        "REVISED"
+      ]
+    }
+  },
+  "additionalProperties": true
+}

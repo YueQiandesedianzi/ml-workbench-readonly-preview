@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "project_id": "ensemble-cv-workbench",
+  "domain_profile": "tabular_nonlinear_synthetic",
+  "mode": "lean",
+  "current_gate": "R7",
+  "status": "internal_benchmark_running",
+  "inference_target": "custom",
+  "artifacts": {
+    "research_manifest": "planning/research_manifest.json",
+    "split_protocol": "planning/validation/split_protocol.json",
+    "split_assignments": "planning/validation/split_assignments.csv",
+    "model_execution_contract": "planning/model_execution_contract.json",
+    "decisions": "planning/decisions.jsonl"
+  },
+  "allowed": {
+    "feature_building": true,
+    "model_training": true,
+    "external_claims": false,
+    "next_batch_design": false,
+    "paper_claim_freeze": false
+  },
+  "blockers": [
+    "留出集尚未做外部验证；不得把留出 AUC 表述为泛化保证"
+  ],
+  "next_action": {
+    "owner": "human",
+    "skill": "uncertainty-external-validation-auditor",
+    "reason": "内部 benchmark 完成后需要判断不确定性边界"
+  },
+  "updated_at": "2026-11-13T00:00:00+00:00"
+}

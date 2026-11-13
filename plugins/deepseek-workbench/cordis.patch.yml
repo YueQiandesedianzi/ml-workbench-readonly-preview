@@ -1,0 +1,8 @@
+- insert:
+    - id: ml-workbench-readonly
+      name: '@local/ml-workbench-readonly'
+      config:
+        # Empty values auto-detect from this package's source checkout/PATH.
+        # Set workbenchRoot explicitly in an installed-only copy of this package.
+        workbenchRoot: ''
+        pythonPath: ''

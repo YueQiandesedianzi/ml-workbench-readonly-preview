@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "project_id": "dpu-literature-model",
+  "domain_profile": "literature_meta_dataset",
+  "current_gate": "R2",
+  "status": "lineage_in_progress",
+  "inference_target": "unseen_paper",
+  "artifacts": {},
+  "allowed": {
+    "feature_building": false,
+    "model_training": false,
+    "external_claims": false,
+    "next_batch_design": false,
+    "paper_claim_freeze": false
+  },
+  "blockers": [
+    "paper/formulation/condition hierarchy incomplete"
+  ],
+  "next_action": {
+    "owner": "ai_with_human_resolution",
+    "skill": "materials-data-lineage-auditor",
+    "reason": "repeated conditions and paper-level bias must be registered"
+  }
+}

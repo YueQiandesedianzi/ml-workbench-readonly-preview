@@ -1,0 +1,288 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1800" height="1540" viewBox="0 0 1800 1540" role="img" aria-labelledby="svg-title svg-desc">
+<title id="svg-title">机器学习建模探索工作台 · SuperAgent 目标架构图（非当前实现）</title>
+<desc id="svg-desc">产品规划中的 SuperAgent 编排、自主研究 Harness、状态与知识层及人类监督。除底部当前基线对照外，本图不是当前交付能力清单。</desc>
+<g font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, Source Han Sans SC, WenQuanYi Micro Hei, SimHei, Arial Unicode MS, DejaVu Sans, sans-serif">
+<rect x="0" y="0" width="1800" height="1540" rx="0" fill="#FFFFFF" stroke="none" stroke-width="1.4"/>
+<rect x="0" y="0" width="1800" height="8" rx="0" fill="#B45309" stroke="none" stroke-width="1.4"/>
+<text x="55" y="53" font-size="32" fill="#172B4D" text-anchor="start" font-weight="700" dominant-baseline="central">
+<tspan x="55" y="53">SuperAgent 目标架构 · 产品规划</tspan>
+</text>
+<text x="56" y="98" font-size="15.5" fill="#53657D" text-anchor="start" font-weight="400" dominant-baseline="central">
+<tspan x="56" y="98">来源：产品设计文档第 8、12、14 节｜用于说明演进方向，不是 v0.1.0-readonly-preview 的运行拓扑</tspan>
+</text>
+<rect x="1460" y="29" width="290" height="48" rx="12" fill="#FFF7E8" stroke="#B45309" stroke-width="1.3"/>
+<text x="1605" y="53" font-size="16" fill="#B45309" text-anchor="middle" font-weight="700" dominant-baseline="central">
+<tspan x="1605" y="53">目标规划 · 非当前实现</tspan>
+</text>
+<rect x="45" y="125" width="1710" height="66" rx="12" fill="#FFF7E8" stroke="#B45309" stroke-width="1.8" stroke-dasharray="8 6"/>
+<text x="900" y="147" font-size="16" fill="#B45309" text-anchor="middle" font-weight="700" dominant-baseline="central">
+<tspan x="900" y="147">注意：本图三层模块均为目标设计，不能据此推断当前已接入大模型、沙箱、队列或知识库。</tspan>
+</text>
+<text x="900" y="174" font-size="13.2" fill="#53657D" text-anchor="middle" font-weight="400" dominant-baseline="central">
+<tspan x="900" y="174">当前仅凭离线原型、JSONL 和只读 Web 回放交付；已实现范围见当前交付架构图与底部对照。</tspan>
+</text>
+<rect x="545" y="216" width="710" height="104" rx="14" fill="#FFFFFF" stroke="#B45309" stroke-width="1.8" stroke-dasharray="8 6"/>
+<text x="900" y="242" font-size="20" fill="#B45309" text-anchor="middle" font-weight="700" dominant-baseline="central">
+<tspan x="900" y="242">人类研究员 · 共同设计与审批（目标）</tspan>
+</text>
+<text x="900" y="271.355" font-size="13.3" fill="#53657D" text-anchor="middle" font-weight="400" dominant-baseline="central">
+<tspan x="900" y="271.355">设定目标 / 约束 · 审批 Plan · 确认 Finding</tspan>
+<tspan x="900" y="288.645">方向级转向、资源与高风险决策由人终审</tspan>
+</text>
+<rect x="55" y="380" width="1515" height="290" rx="16" fill="#FFF7E8" stroke="#B45309" stroke-width="1.5" stroke-dasharray="8 6"/>
+<rect x="55" y="380" width="7" height="290" rx="3" fill="#B45309" stroke="none" stroke-width="1.4"/>
+<text x="71" y="407" font-size="18" fill="#B45309" text-anchor="start" font-weight="700" dominant-baseline="central">
+<tspan x="71" y="407">Super-Agent 编排层（目标规划）</tspan>
+</text>
+<text x="71" y="431" font-size="12.5" fill="#53657D" text-anchor="start" font-weight="400" dominant-baseline="central">
+<tspan x="71" y="431">Orchestrator 维护轮次状态与任务队列；专职子智能体为目标角色</tspan>
+</text>
+<rect x="510" y="438" width="570" height="78" rx="11" fill="#FFFFFF" stroke="#B45309" stroke-width="1.4" stroke-dasharray="8 6"/>
+<text x="795" y="460" font-size="17.3" fill="#B45309" text-anchor="middle" font-weight="700" dominant-baseline="central">
+<tspan x="795" y="460">Orchestrator · 规划 → 委派 → 整合 → 反思</tspan>
+</text>
+<text x="795" y="491" font-size="12.7" fill="#53657D" text-anchor="middle" font-weight="400" dominant-baseline="central">
+<tspan x="795" y="491">Plan → Task · 汇总 Run → Finding / Decision 提案</tspan>
+</text>
+<rect x="80" y="554" width="225" height="82" rx="9" fill="#FFFFFF" stroke="#D7A65D" stroke-width="1.4" stroke-dasharray="8 6"/>
+<text x="192.5" y="577" font-size="14.2" fill="#B45309" text-anchor="middle" font-weight="700" dominant-baseline="central">
+<tspan x="192.5" y="577">方案规划 Agent</tspan>
+</text>
+<text x="192.5" y="610" font-size="11.1" fill="#53657D" text-anchor="middle" font-weight="400" dominant-baseline="central">
+<tspan x="192.5" y="610">生成假设 / 草拟 Plan</tspan>
+</text>
+<rect x="325" y="554" width="225" height="82" rx="9" fill="#FFFFFF" stroke="#D7A65D" stroke-width="1.4" stroke-dasharray="8 6"/>
+<text x="437.5" y="577" font-size="14.2" fill="#B45309" text-anchor="middle" font-weight="700" dominant-baseline="central">
+<tspan x="437.5" y="577">文献检索 Agent</tspan>
+</text>
+<text x="437.5" y="610" font-size="11.1" fill="#53657D" text-anchor="middle" font-weight="400" dominant-baseline="central">
+<tspan x="437.5" y="610">检索外部资料并留引用</tspan>
+</text>
+<rect x="570" y="554" width="225" height="82" rx="9" fill="#FFFFFF" stroke="#D7A65D" stroke-width="1.4" stroke-dasharray="8 6"/>
+<text x="682.5" y="577" font-size="14.2" fill="#B45309" text-anchor="middle" font-weight="700" dominant-baseline="central">
+<tspan x="682.5" y="577">代码实现 Agent</tspan>
+</text>
+<text x="682.5" y="610" font-size="11.1" fill="#53657D" text-anchor="middle" font-weight="400" dominant-baseline="central">
+<tspan x="682.5" y="610">实现实验与分析代码</tspan>
+</text>
+<rect x="815" y="554" width="225" height="82" rx="9" fill="#FFFFFF" stroke="#D7A65D" stroke-width="1.4" stroke-dasharray="8 6"/>
+<text x="927.5" y="577" font-size="14.2" fill="#B45309" text-anchor="middle" font-weight="700" dominant-baseline="central">
+<tspan x="927.5" y="577">实验执行 Agent</tspan>
+</text>
+<text x="927.5" y="610" font-size="11.1" fill="#53657D" text-anchor="middle" font-weight="400" dominant-baseline="central">
+<tspan x="927.5" y="610">在授权边界内执行任务</tspan>
+</text>
+<rect x="1060" y="554" width="225" height="82" rx="9" fill="#FFFFFF" stroke="#D7A65D" stroke-width="1.4" stroke-dasharray="8 6"/>
+<text x="1172.5" y="577" font-size="14.2" fill="#B45309" text-anchor="middle" font-weight="700" dominant-baseline="central">
+<tspan x="1172.5" y="577">结果分析 Agent</tspan>
+</text>
+<text x="1172.5" y="610" font-size="11.1" fill="#53657D" text-anchor="middle" font-weight="400" dominant-baseline="central">
+<tspan x="1172.5" y="610">消融 / 误差 / 异常分析</tspan>
+</text>
+<rect x="1305" y="554" width="225" height="82" rx="9" fill="#FFFFFF" stroke="#D7A65D" stroke-width="1.4" stroke-dasharray="8 6"/>
+<text x="1417.5" y="577" font-size="14.2" fill="#B45309" text-anchor="middle" font-weight="700" dominant-baseline="central">
+<tspan x="1417.5" y="577">批判评审 Agent</tspan>
+</text>
+<text x="1417.5" y="610" font-size="11.1" fill="#53657D" text-anchor="middle" font-weight="400" dominant-baseline="central">
+<tspan x="1417.5" y="610">证据、引用与方案审查</tspan>
+</text>
+<polyline points="795,516 795,536 192.5,536 192.5,554" fill="none" stroke="#B45309" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+<polygon points="192.5,554 189.49,547 195.51,547" fill="#B45309"/>
+<polyline points="192.5,536 1417.5,536" fill="none" stroke="#B45309" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+<polyline points="437.5,536 437.5,554" fill="none" stroke="#B45309" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+<polygon points="437.5,554 434.49,547 440.51,547" fill="#B45309"/>
+<polyline points="682.5,536 682.5,554" fill="none" stroke="#B45309" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+<polygon points="682.5,554 679.49,547 685.51,547" fill="#B45309"/>
+<polyline points="927.5,536 927.5,554" fill="none" stroke="#B45309" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+<polygon points="927.5,554 924.49,547 930.51,547" fill="#B45309"/>
+<polyline points="1172.5,536 1172.5,554" fill="none" stroke="#B45309" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+<polygon points="1172.5,554 1169.49,547 1175.51,547" fill="#B45309"/>
+<polyline points="1417.5,536 1417.5,554" fill="none" stroke="#B45309" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+<polygon points="1417.5,554 1414.49,547 1420.51,547" fill="#B45309"/>
+<polyline points="900,320 900,438" fill="none" stroke="#B45309" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<polygon points="900,438 896.13,429 903.87,429" fill="#B45309"/>
+<polyline points="900,438 900,320" fill="none" stroke="#B45309" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<polygon points="900,320 903.87,329 896.13,329" fill="#B45309"/>
+<rect x="782.444" y="340.9" width="235.112" height="22.2" rx="5" fill="#FFFFFF" stroke="none" stroke-width="0.8"/>
+<text x="900" y="352" font-size="12.2" fill="#B45309" text-anchor="middle" font-weight="400" dominant-baseline="central">
+<tspan x="900" y="352">方案 / 审批 / 终审（双向交互 · 目标）</tspan>
+</text>
+<rect x="55" y="740" width="1515" height="280" rx="16" fill="#FFFBF3" stroke="#B45309" stroke-width="1.5" stroke-dasharray="8 6"/>
+<rect x="55" y="740" width="7" height="280" rx="3" fill="#B45309" stroke="none" stroke-width="1.4"/>
+<text x="71" y="767" font-size="18" fill="#B45309" text-anchor="start" font-weight="700" dominant-baseline="central">
+<tspan x="71" y="767">自主研究 Harness 执行层（目标规划）</tspan>
+</text>
+<text x="71" y="791" font-size="12.5" fill="#53657D" text-anchor="start" font-weight="400" dominant-baseline="central">
+<tspan x="71" y="791">工具体系统一经护栏；有副作用动作进入账本 · 当前没有独立 Harness 运行时</tspan>
+</text>
+<rect x="80" y="818" width="270" height="154" rx="10" fill="#FFFFFF" stroke="#D7A65D" stroke-width="1.4" stroke-dasharray="8 6"/>
+<text x="215" y="849" font-size="15" fill="#B45309" text-anchor="middle" font-weight="700" dominant-baseline="central">
+<tspan x="215" y="849">Tool Registry + 护栏</tspan>
+</text>
+<text x="215" y="896.2" font-size="12" fill="#53657D" text-anchor="middle" font-weight="400" dominant-baseline="central">
+<tspan x="215" y="896.2">submit_run · execute_code</tspan>
+<tspan x="215" y="911.8">权限 / 安全 / 引用校验</tspan>
+</text>
+<text x="215" y="950" font-size="11.5" fill="#B42318" text-anchor="middle" font-weight="600" dominant-baseline="central">
+<tspan x="215" y="950">目标能力 · 未交付</tspan>
+</text>
+<rect x="372" y="818" width="270" height="154" rx="10" fill="#FFFFFF" stroke="#D7A65D" stroke-width="1.4" stroke-dasharray="8 6"/>
+<text x="507" y="849" font-size="15" fill="#B45309" text-anchor="middle" font-weight="700" dominant-baseline="central">
+<tspan x="507" y="849">代码执行沙箱</tspan>
+</text>
+<text x="507" y="896.2" font-size="12" fill="#53657D" text-anchor="middle" font-weight="400" dominant-baseline="central">
+<tspan x="507" y="896.2">隔离执行用户与实验代码</tspan>
+<tspan x="507" y="911.8">输入限制 · 资源限制</tspan>
+</text>
+<text x="507" y="950" font-size="11.5" fill="#B42318" text-anchor="middle" font-weight="600" dominant-baseline="central">
+<tspan x="507" y="950">目标能力 · 未交付</tspan>
+</text>
+<rect x="664" y="818" width="270" height="154" rx="10" fill="#FFFFFF" stroke="#D7A65D" stroke-width="1.4" stroke-dasharray="8 6"/>
+<text x="799" y="849" font-size="15" fill="#B45309" text-anchor="middle" font-weight="700" dominant-baseline="central">
+<tspan x="799" y="849">实验运行器</tspan>
+</text>
+<text x="799" y="896.2" font-size="12" fill="#53657D" text-anchor="middle" font-weight="400" dominant-baseline="central">
+<tspan x="799" y="896.2">队列 / 调度 / 算力对接</tspan>
+<tspan x="799" y="911.8">Run 状态与日志采集</tspan>
+</text>
+<text x="799" y="950" font-size="11.5" fill="#B42318" text-anchor="middle" font-weight="600" dominant-baseline="central">
+<tspan x="799" y="950">目标能力 · 未交付</tspan>
+</text>
+<rect x="956" y="818" width="270" height="154" rx="10" fill="#FFFFFF" stroke="#D7A65D" stroke-width="1.4" stroke-dasharray="8 6"/>
+<text x="1091" y="849" font-size="15" fill="#B45309" text-anchor="middle" font-weight="700" dominant-baseline="central">
+<tspan x="1091" y="849">可复现管理器</tspan>
+</text>
+<text x="1091" y="896.2" font-size="12" fill="#53657D" text-anchor="middle" font-weight="400" dominant-baseline="central">
+<tspan x="1091" y="896.2">环境 / 数据 / 代码 / 种子</tspan>
+<tspan x="1091" y="911.8">重建运行并比对指标</tspan>
+</text>
+<text x="1091" y="950" font-size="11.5" fill="#B42318" text-anchor="middle" font-weight="600" dominant-baseline="central">
+<tspan x="1091" y="950">目标能力 · 未交付</tspan>
+</text>
+<rect x="1248" y="818" width="270" height="154" rx="10" fill="#FFFFFF" stroke="#D7A65D" stroke-width="1.4" stroke-dasharray="8 6"/>
+<text x="1383" y="849" font-size="15" fill="#B45309" text-anchor="middle" font-weight="700" dominant-baseline="central">
+<tspan x="1383" y="849">数据、检索与产物</tspan>
+</text>
+<text x="1383" y="896.2" font-size="12" fill="#53657D" text-anchor="middle" font-weight="400" dominant-baseline="central">
+<tspan x="1383" y="896.2">版本化数据与检索工具</tspan>
+<tspan x="1383" y="911.8">产物存储 / 不可变档案</tspan>
+</text>
+<text x="1383" y="950" font-size="11.5" fill="#B42318" text-anchor="middle" font-weight="600" dominant-baseline="central">
+<tspan x="1383" y="950">目标能力 · 未交付</tspan>
+</text>
+<polyline points="690,670 690,740" fill="none" stroke="#B45309" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<polygon points="690,740 686.13,731 693.87,731" fill="#B45309"/>
+<rect x="572.508" y="694.1" width="104.984" height="21.8" rx="5" fill="#FFFFFF" stroke="none" stroke-width="0.8"/>
+<text x="625" y="705" font-size="11.8" fill="#B45309" text-anchor="middle" font-weight="400" dominant-baseline="central">
+<tspan x="625" y="705">Task / 工具调用</tspan>
+</text>
+<polyline points="1040,740 1040,670" fill="none" stroke="#B45309" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<polygon points="1040,670 1043.87,679 1036.13,679" fill="#B45309"/>
+<rect x="1048.42" y="694.1" width="123.156" height="21.8" rx="5" fill="#FFFFFF" stroke="none" stroke-width="0.8"/>
+<text x="1110" y="705" font-size="11.8" fill="#B45309" text-anchor="middle" font-weight="400" dominant-baseline="central">
+<tspan x="1110" y="705">Run / Finding 提案</tspan>
+</text>
+<rect x="55" y="1090" width="1515" height="220" rx="16" fill="#FFF7E8" stroke="#B45309" stroke-width="1.5" stroke-dasharray="8 6"/>
+<rect x="55" y="1090" width="7" height="220" rx="3" fill="#B45309" stroke="none" stroke-width="1.4"/>
+<text x="71" y="1117" font-size="18" fill="#B45309" text-anchor="start" font-weight="700" dominant-baseline="central">
+<tspan x="71" y="1117">状态与知识层（目标规划）</tspan>
+</text>
+<text x="71" y="1141" font-size="12.5" fill="#53657D" text-anchor="start" font-weight="400" dominant-baseline="central">
+<tspan x="71" y="1141">从不可变事件构建可检索的证据与记忆 · 不等同于现有六份静态 JSONL</tspan>
+</text>
+<rect x="80" y="1161" width="342" height="118" rx="10" fill="#FFFFFF" stroke="#D7A65D" stroke-width="1.4" stroke-dasharray="8 6"/>
+<text x="251" y="1190" font-size="14.6" fill="#B45309" text-anchor="middle" font-weight="700" dominant-baseline="central">
+<tspan x="251" y="1190">追加式事件源（目标）</tspan>
+</text>
+<text x="251" y="1229.13" font-size="12.1" fill="#53657D" text-anchor="middle" font-weight="400" dominant-baseline="central">
+<tspan x="251" y="1229.13">Plan / Task / Agent 动作</tspan>
+<tspan x="251" y="1244.87">Run / Finding / Decision</tspan>
+</text>
+<rect x="447" y="1161" width="342" height="118" rx="10" fill="#FFFFFF" stroke="#D7A65D" stroke-width="1.4" stroke-dasharray="8 6"/>
+<text x="618" y="1190" font-size="14.6" fill="#B45309" text-anchor="middle" font-weight="700" dominant-baseline="central">
+<tspan x="618" y="1190">结构化索引 + 向量检索</tspan>
+</text>
+<text x="618" y="1229.13" font-size="12.1" fill="#53657D" text-anchor="middle" font-weight="400" dominant-baseline="central">
+<tspan x="618" y="1229.13">跨轮次 / 跨课题检索</tspan>
+<tspan x="618" y="1244.87">Finding 与 Decision 复用</tspan>
+</text>
+<rect x="814" y="1161" width="342" height="118" rx="10" fill="#FFFFFF" stroke="#D7A65D" stroke-width="1.4" stroke-dasharray="8 6"/>
+<text x="985" y="1190" font-size="14.6" fill="#B45309" text-anchor="middle" font-weight="700" dominant-baseline="central">
+<tspan x="985" y="1190">情景记忆 + 语义记忆</tspan>
+</text>
+<text x="985" y="1229.13" font-size="12.1" fill="#53657D" text-anchor="middle" font-weight="400" dominant-baseline="central">
+<tspan x="985" y="1229.13">历史探索脉络</tspan>
+<tspan x="985" y="1244.87">结论 / 问题 / 负结果知识</tspan>
+</text>
+<rect x="1181" y="1161" width="342" height="118" rx="10" fill="#FFFFFF" stroke="#D7A65D" stroke-width="1.4" stroke-dasharray="8 6"/>
+<text x="1352" y="1190" font-size="14.6" fill="#B45309" text-anchor="middle" font-weight="700" dominant-baseline="central">
+<tspan x="1352" y="1190">引用校验与证据追踪</tspan>
+</text>
+<text x="1352" y="1229.13" font-size="12.1" fill="#53657D" text-anchor="middle" font-weight="400" dominant-baseline="central">
+<tspan x="1352" y="1229.13">引用解析到真实记录</tspan>
+<tspan x="1352" y="1244.87">Run → Finding → Decision</tspan>
+</text>
+<polyline points="795,1020 795,1090" fill="none" stroke="#B45309" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<polygon points="795,1090 791.13,1081 798.87,1081" fill="#B45309"/>
+<rect x="722.212" y="1044.1" width="145.576" height="21.8" rx="5" fill="#FFFFFF" stroke="none" stroke-width="0.8"/>
+<text x="795" y="1055" font-size="11.8" fill="#B45309" text-anchor="middle" font-weight="400" dominant-baseline="central">
+<tspan x="795" y="1055">追加事件 / 产物（目标）</tspan>
+</text>
+<polyline points="55,1230 28,1230 28,704 235,704 235,670" fill="none" stroke="#B45309" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="8 6"/>
+<polygon points="235,670 238.87,679 231.13,679" fill="#B45309"/>
+<rect x="86.544" y="693.2" width="96.912" height="21.6" rx="5" fill="#FFFFFF" stroke="none" stroke-width="0.8"/>
+<text x="135" y="704" font-size="11.6" fill="#B45309" text-anchor="middle" font-weight="400" dominant-baseline="central">
+<tspan x="135" y="704">证据 / 知识回流</tspan>
+</text>
+<rect x="1605" y="380" width="150" height="930" rx="16" fill="#FFF9EF" stroke="#B45309" stroke-width="1.5" stroke-dasharray="8 6"/>
+<rect x="1605" y="380" width="7" height="930" rx="3" fill="#B45309" stroke="none" stroke-width="1.4"/>
+<text x="1621" y="407" font-size="18" fill="#B45309" text-anchor="start" font-weight="700" dominant-baseline="central">
+<tspan x="1621" y="407">治理与度量</tspan>
+</text>
+<text x="1621" y="431" font-size="12.5" fill="#53657D" text-anchor="start" font-weight="400" dominant-baseline="central">
+<tspan x="1621" y="431">目标 · 横向约束</tspan>
+</text>
+<rect x="1620" y="474" width="120" height="66" rx="8" fill="#FFFFFF" stroke="#D7A65D" stroke-width="1.4" stroke-dasharray="8 6"/>
+<text x="1680" y="507" font-size="13.3" fill="#B45309" text-anchor="middle" font-weight="700" dominant-baseline="central">
+<tspan x="1680" y="507">预算账本</tspan>
+</text>
+<rect x="1620" y="585" width="120" height="66" rx="8" fill="#FFFFFF" stroke="#D7A65D" stroke-width="1.4" stroke-dasharray="8 6"/>
+<text x="1680" y="618" font-size="13.3" fill="#B45309" text-anchor="middle" font-weight="700" dominant-baseline="central">
+<tspan x="1680" y="618">终止准则</tspan>
+</text>
+<rect x="1620" y="696" width="120" height="66" rx="8" fill="#FFFFFF" stroke="#D7A65D" stroke-width="1.4" stroke-dasharray="8 6"/>
+<text x="1680" y="729" font-size="13.3" fill="#B45309" text-anchor="middle" font-weight="700" dominant-baseline="central">
+<tspan x="1680" y="729">安全与合规</tspan>
+</text>
+<rect x="1620" y="807" width="120" height="66" rx="8" fill="#FFFFFF" stroke="#D7A65D" stroke-width="1.4" stroke-dasharray="8 6"/>
+<text x="1680" y="840" font-size="13.3" fill="#B45309" text-anchor="middle" font-weight="700" dominant-baseline="central">
+<tspan x="1680" y="840">引用校验</tspan>
+</text>
+<rect x="1620" y="918" width="120" height="66" rx="8" fill="#FFFFFF" stroke="#D7A65D" stroke-width="1.4" stroke-dasharray="8 6"/>
+<text x="1680" y="951" font-size="13.3" fill="#B45309" text-anchor="middle" font-weight="700" dominant-baseline="central">
+<tspan x="1680" y="951">迭代效率</tspan>
+</text>
+<rect x="1620" y="1029" width="120" height="66" rx="8" fill="#FFFFFF" stroke="#D7A65D" stroke-width="1.4" stroke-dasharray="8 6"/>
+<text x="1680" y="1062" font-size="13.3" fill="#B45309" text-anchor="middle" font-weight="700" dominant-baseline="central">
+<tspan x="1680" y="1062">知识复用率</tspan>
+</text>
+<polyline points="1605,525 1570,525" fill="none" stroke="#B45309" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="8 6"/>
+<polygon points="1570,525 1577,521.99 1577,528.01" fill="#B45309"/>
+<polyline points="1605,880 1570,880" fill="none" stroke="#B45309" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="8 6"/>
+<polygon points="1570,880 1577,876.99 1577,883.01" fill="#B45309"/>
+<polyline points="1605,1200 1570,1200" fill="none" stroke="#B45309" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="8 6"/>
+<polygon points="1570,1200 1577,1196.99 1577,1203.01" fill="#B45309"/>
+<rect x="55" y="1342" width="1700" height="143" rx="13" fill="#EFF6FF" stroke="#2563EB" stroke-width="1.6"/>
+<text x="78" y="1370" font-size="17" fill="#1746A2" text-anchor="start" font-weight="700" dominant-baseline="central">
+<tspan x="78" y="1370">当前基线对照（仅此区描述已实现代码）</tspan>
+</text>
+<text x="78" y="1401.88" font-size="12.5" fill="#53657D" text-anchor="start" font-weight="400" dominant-baseline="central">
+<tspan x="78" y="1401.88">已有：六个根目录离线原型中的数据类、EventStore、权限断言及单进程 Orchestrator / Harness 骨架；六份 JSONL；标准库重建与原生只读 UI。</tspan>
+<tspan x="78" y="1418.12">未交付：独立 Super-Agent 编排运行时、大模型子智能体、沙箱 / 队列 / 远端算力、向量知识库、完整复现控制台及多用户协作。</tspan>
+</text>
+<text x="900" y="1516" font-size="12.3" fill="#B42318" text-anchor="middle" font-weight="600" dominant-baseline="central">
+<tspan x="900" y="1516">目标图只表达产品设计方向；任何规划模块都不构成当前功能声明。</tspan>
+</text>
+</g>
+</svg>

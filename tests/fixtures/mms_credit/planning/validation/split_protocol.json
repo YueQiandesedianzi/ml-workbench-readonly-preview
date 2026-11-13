@@ -1,0 +1,32 @@
+{
+  "protocol_id": "credit-protocol-v1",
+  "inference_target": "custom",
+  "inference_target_definition": "泛化到训练中未见过的客群段（segment），而非同一客群段内的新个体。",
+  "outer_split": {
+    "strategy": "group holdout by segment_id",
+    "group_keys": [
+      "segment_id"
+    ],
+    "held_out_groups": [],
+    "n_splits": 1
+  },
+  "inner_split": {
+    "strategy": "none",
+    "note": "本原型不做超参搜索；候选配置是预声明的。"
+  },
+  "pipeline_scope": {
+    "preprocessing": "inner_train_only",
+    "feature_selection": "inner_train_only",
+    "augmentation": "disabled",
+    "representation_learning": "disabled"
+  },
+  "blind_sets": [],
+  "metrics": [
+    "pr_auc",
+    "roc_auc"
+  ],
+  "status": "FROZEN",
+  "frozen_at": "2026-11-13T00:00:00+00:00",
+  "frozen_by": "human-研究员",
+  "protocol_hash": "frozen-credit-protocol-v1"
+}

@@ -1,0 +1,17 @@
+* text=auto
+*.py text eol=lf
+*.js text eol=lf
+*.css text eol=lf
+*.html text eol=lf
+*.md text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.bat text eol=crlf
+*.png binary
+*.svg text eol=lf
+
+# 逐字节留档：事件快照、契约 fixture 与上游 vendor 快照不参与换行归一化，
+# 否则 MANIFEST.json 的 sha256 与文档记录的基线哈希会在重新检出后失效。
+events*.jsonl -text
+tests/fixtures/** -text
+integrations/** -text

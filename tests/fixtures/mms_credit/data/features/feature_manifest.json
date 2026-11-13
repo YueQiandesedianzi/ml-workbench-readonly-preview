@@ -1,0 +1,26 @@
+{
+  "feature_set_id": "credit-features-v1",
+  "features": [
+    {
+      "name": "income",
+      "source_type": "measured",
+      "unit": "1e3 CNY",
+      "fold_rule": "median impute inner train only",
+      "leakage_risk": "low"
+    },
+    {
+      "name": "debt_ratio",
+      "source_type": "measured",
+      "unit": "ratio",
+      "fold_rule": "passthrough",
+      "leakage_risk": "low"
+    },
+    {
+      "name": "segment_te",
+      "source_type": "derived",
+      "unit": null,
+      "fold_rule": "target encoding inner train only",
+      "leakage_risk": "high if fitted on full labels"
+    }
+  ]
+}

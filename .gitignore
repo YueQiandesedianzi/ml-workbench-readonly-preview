@@ -1,0 +1,27 @@
+# Python 环境与缓存
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# 本地环境文件（不要提交真实环境或密钥）
+.env
+.env.local
+
+# 服务和个人运行数据
+frontend/server*.log
+frontend/server.pid
+frontend/sessions/
+events*.jsonl.bak
+*.bak
+
+# 测试、系统与编辑器
+.coverage
+htmlcov/
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

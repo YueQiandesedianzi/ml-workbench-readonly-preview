@@ -1,0 +1,4 @@
+-r requirements.txt
+
+# 仅重新生成 docs/assets 中的图片时需要；已通过 Matplotlib 3.10.6 验证。
+matplotlib>=3.8,<4

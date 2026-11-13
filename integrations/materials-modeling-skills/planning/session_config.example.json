@@ -1,0 +1,8 @@
+{
+  "interaction_mode": "learning",
+  "rigor_profile": "lean",
+  "domain_profile": "polymer_materials",
+  "primary_inference_target": "unresolved",
+  "implementation_target": "python",
+  "random_seed": 2026
+}

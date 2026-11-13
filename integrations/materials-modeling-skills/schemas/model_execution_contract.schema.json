@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Model Execution Contract",
+  "type": "object",
+  "required": [
+    "contract_id",
+    "protocol_id",
+    "feature_set_id",
+    "task_type",
+    "targets",
+    "row_id",
+    "split_assignments",
+    "group_keys",
+    "forbidden_operations",
+    "required_outputs",
+    "status"
+  ],
+  "properties": {
+    "contract_id": {"type": "string"},
+    "protocol_id": {"type": "string"},
+    "feature_set_id": {"type": "string"},
+    "task_type": {
+      "enum": [
+        "regression",
+        "classification",
+        "time_series_regression",
+        "time_series_classification",
+        "hierarchical_bayesian",
+        "multi_objective_surrogate",
+        "custom"
+      ]
+    },
+    "targets": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["name"],
+        "properties": {
+          "name": {"type": "string"},
+          "unit": {"type": ["string", "null"]},
+          "direction": {"enum": ["maximize", "minimize", "target", "not_applicable"]}
+        },
+        "additionalProperties": true
+      }
+    },
+    "row_id": {"type": "string"},
+    "split_assignments": {"type": "string"},
+    "outer_role_column": {"type": ["string", "null"]},
+    "inner_role_column": {"type": ["string", "null"]},
+    "group_keys": {
+      "type": "array",
+      "minItems": 1,
+      "items": {"type": "string"}
+    },
+    "blind_role": {"type": ["string", "null"]},
+    "allowed_model_families": {
+      "type": "array",
+      "items": {"type": "string"}
+    },
+    "required_package_skills": {
+      "type": "array",
+      "items": {"type": "string"}
+    },
+    "forbidden_operations": {
+      "type": "array",
+      "minItems": 1,
+      "items": {"type": "string"}
+    },
+    "required_outputs": {
+      "type": "array",
+      "minItems": 1,
+      "items": {"type": "string"}
+    },
+    "status": {"enum": ["READY", "BLOCKED", "SUPERSEDED"]}
+  },
+  "additionalProperties": true
+}

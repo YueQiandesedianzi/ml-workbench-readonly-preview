@@ -1,0 +1,36 @@
+name: check
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          cache: pip
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install prototype dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Test replay, HTTP and isolated prototypes
+        run: python tests/test_release.py -v --run-prototypes
+      - name: Test MMS integration and contract-driven prototypes
+        run: python -m unittest tests.test_mms_integration -v
+        env:
+          WORKBENCH_RUN_CONTRACTS: "1"
+      - name: Check JavaScript syntax
+        run: node --check frontend/app.js

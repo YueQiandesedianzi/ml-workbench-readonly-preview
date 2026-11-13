@@ -1,0 +1,92 @@
+# DeepSeek Harness 插件版（Host-only 只读回放）
+
+> 状态：**Host 适配层已实现并验证；本包不包含 Client 页面。**
+> 基线：`v0.1.0-readonly-preview`。仓库已初始化本地 Git 但尚无远端与发布标签，因此本文不以提交哈希指代版本。
+
+## 这是一个什么形态的插件
+
+本包只注册一个 **Host 侧只读 HTTP 资源**，把六个策展案例的 `GET` 结果交给 DeepSeek Harness 的前端消费：
+
+```text
+Harness Client / 前端
+        │  GET /_dsh/ml-workbench/cases[?case=events_credit.jsonl]
+        ▼
+index.js（Host 插件，webServer 路由 + subprocess）
+        │  子进程调用
+        ▼
+replay.py ──import──> frontend/server.py 的 reconstruct_case / parse_events
+        │
+        ▼
+根目录六份 events*.jsonl（事实源）
+```
+
+- **没有** `client.js`，**没有**自定义侧边栏入口或 Harness 内嵌页面；`package.json` 也不再声明 `dsh.client`。
+- 不调用 DeepSeek 模型、不执行训练、不写入事件、不启动原型脚本。
+- 与独立 Web 回放器共享同一份事实数据与同一套回放函数，因此两者结论一致，但不是同一个进程。
+
+早期文档中“通过 Host/Client 插件边界传递数据”“Client 注册到预期入口”的表述是针对尚未落盘的 Client 页面写的，**不属于当前交付**，已按实物更正。
+
+## 文件清单
+
+| 文件 | 作用 |
+| --- | --- |
+| `index.js` | Host 插件：注册 `/_dsh/ml-workbench/cases`，做来源校验、超时与输出上限控制，调用 `replay.py` |
+| `replay.py` | 受控适配器：只接受 `server.CASE_META` 的六个文件名，导入 `reconstruct_case` 并以 JSON 返回 |
+| `cordis.patch.yml` | 把 `@local/ml-workbench-readonly` 插入 Harness bundle，默认 `workbenchRoot`/`pythonPath` 为空（自动探测） |
+| `package.json` | 包元数据；`dsh.bundle.patch` 指向上述 patch |
+| `locale/zh.json`、`locale/en.json`、`icon.svg` | 包内资源；当前 Host-only 形态不会在侧边栏渲染入口 |
+
+## 接口契约
+
+| 项目 | 行为 |
+| --- | --- |
+| 方法 | 仅 `GET`；路径为精确匹配 `/_dsh/ml-workbench/cases` |
+| 查询参数 | 仅允许可选的单个 `case`，取值为六个已登记文件名之一；其他键或重复 `case` 返回 `400` |
+| 成功响应 | `200`，`{"ok": true, "cases": [...]}`；带 `case` 时为 `{"ok": true, "case": {...}}` |
+| 失败响应 | `503`，`{"ok": false, "error": "replay-unavailable", "message": "..."}`，消息中不含 traceback 与本机路径 |
+| 来源校验 | 有 Peer 时必须是 `owner`；无 Peer 时要求回环 `Host`、同源 `Sec-Fetch-Site`/`Origin`，否则 `403` |
+| 资源上限 | 子进程 15 秒超时、stdout 4 MB、stderr 32 KB；超限或异常退出均转为安全错误 |
+| 响应头 | `no-store`、CSP `default-src 'none'`、`same-origin` 资源策略、`nosniff`、`no-referrer` |
+
+`replay.py` 自身还限制：根目录必须存在 `frontend/server.py` 且不是符号链接；案例文件必须是根目录下的普通 `.jsonl`，不跟随符号链接，单文件上限 2 MB、事件上限 4096 条。
+
+## 配置
+
+`cordis.patch.yml` 暴露两个配置项：
+
+| 键 | 默认 | 说明 |
+| --- | --- | --- |
+| `workbenchRoot` | 空 | 工作台项目根目录（含 `frontend/server.py` 与六份 `events*.jsonl`）。为空时取本包目录的上两级，即源码检出时的项目根 |
+| `pythonPath` | 空 | 解释器名称或路径。为空时 Windows 用 `python`，其他平台用 `python3` |
+
+把本包从源码目录复制出去单独安装时，**必须显式设置 `workbenchRoot`**，否则上两级推算不会指向项目根。
+
+## 安装
+
+安装通过 DeepSeek Harness 的插件管理完成，会把 `@local/ml-workbench-readonly` 以本地 link/安装方式加入当前 profile，并应用 `cordis.patch.yml`。安装会影响该 profile 的所有会话，因此本文不提供绕过插件管理的复制步骤；**不要**把 profile 的 `package.json`、`cordis.patch.yml` 或 `node_modules` 反向复制进本包。
+
+## 验证
+
+不依赖 Harness、可直接运行的部分：
+
+```bash
+# 六个案例、事件数与轮次（期望 ok=True、6 个案例、合计 192 事件、3/2/3/4/2/3 轮）
+python plugins/deepseek-workbench/replay.py --root .
+
+# 单案例
+python plugins/deepseek-workbench/replay.py --root . --case events_credit.jsonl
+
+# Host 脚本语法
+node --check plugins/deepseek-workbench/index.js
+```
+
+**本次实际执行并记录：** 上面的 `--root .` 全量调用与 `node --check` 均通过；`--case` 单案例路径由同一函数的白名单分支覆盖。
+
+**未验证（不应表述为已通过）：** Host 路由在真实 Harness 进程内的端到端请求、任意真实浏览器/侧边栏集成、`workbenchRoot` 指向其他目录的安装态、非 Windows 平台、GitHub Actions。
+
+## 只读边界
+
+- 只暴露上述一个 `GET` 资源，不提供写入、重跑、训练或模型调用路由。
+- 案例名来自固定白名单，用户输入不会拼成任意文件系统路径或命令参数。
+- 错误信息被清洗并截断，不返回 traceback、进程命令行或本机目录。
+- 恢复任何写入或公网能力前，必须重新完成鉴权、同源/CSRF 防护、输入校验、并发与资源控制、错误脱敏与隔离执行。

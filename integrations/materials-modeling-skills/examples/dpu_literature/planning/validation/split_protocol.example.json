@@ -1,0 +1,34 @@
+{
+  "protocol_id": "dpu-lopo-v1-draft",
+  "inference_target": "unseen_paper",
+  "outer_split": {
+    "strategy": "leave_one_group_out",
+    "group_keys": [
+      "paper_id"
+    ],
+    "held_out_groups": [],
+    "n_splits": null
+  },
+  "inner_split": {
+    "strategy": "group_kfold",
+    "group_key": "formulation_id",
+    "n_splits": 5
+  },
+  "pipeline_scope": {
+    "preprocessing": "inner_train_only",
+    "feature_selection": "inner_train_only",
+    "augmentation": "disabled",
+    "representation_learning": "inner_train_only"
+  },
+  "blind_sets": [],
+  "metrics": [
+    "rmse",
+    "mae",
+    "r2",
+    "interval_coverage"
+  ],
+  "status": "DRAFT",
+  "frozen_at": null,
+  "frozen_by": null,
+  "protocol_hash": null
+}
