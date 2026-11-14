@@ -25,3 +25,8 @@ htmlcov/
 Thumbs.db
 .idea/
 .vscode/
+
+# 阶段 3 写回能力（尚未实现）在 MMS 项目目录中产生的本地文件
+.workbench-backups/
+.workbench-audit.jsonl
+.workbench.lock
