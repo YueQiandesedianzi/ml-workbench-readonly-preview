@@ -30,7 +30,6 @@ LINE = "#dfe8e5"
 BRAND = "#177a73"
 BASELINE = "#3a6ea5"
 DANGER = "#b5524d"
-DANGER_SOFT = "#fbefed"
 
 
 def default_series() -> list[float]:
@@ -101,23 +100,19 @@ def main() -> None:
         ax.text(x, value + 0.012, f"{value:.4f}", ha="center", va="bottom", fontsize=11,
                 color=color, fontweight="bold")
 
-    ax.annotate(
-        "R3 两种口径都异常升高：\n全量目标编码把评估集标签编进特征",
-        xy=(right[2], CONTRACT_SERIES[2]), xytext=(right[2] - 0.05, CONTRACT_SERIES[2] + 0.11),
-        ha="center", fontsize=11.5, color=DANGER, linespacing=1.6,
-        bbox=dict(boxstyle="round,pad=0.5", facecolor=DANGER_SOFT, edgecolor="#f0d3cf"),
-        arrowprops=dict(arrowstyle="->", color=DANGER, lw=1.4),
-    )
-    ax.text(
-        0.5, 0.985,
-        "契约模式下这条路径不会通过校验：分组键跨 outer_role 时原型直接拒绝运行",
-        transform=ax.transAxes, ha="center", va="top", fontsize=11, color=INK_2,
-    )
+    # 只留一个短标记指向泄漏轮次，长解释移到图外脚注，避免压住数值标签与图例。
+    ax.text(right[2], CONTRACT_SERIES[2] + 0.075, "泄漏候选", ha="center", va="bottom",
+            fontsize=10.5, color=DANGER, fontweight="bold")
+    ax.annotate("", xy=(right[2], CONTRACT_SERIES[2] + 0.014),
+                xytext=(right[2], CONTRACT_SERIES[2] + 0.066),
+                arrowprops=dict(arrowstyle="->", color=DANGER, lw=1.5))
 
     ax.set_xticks(list(positions))
     ax.set_xticklabels(ROUND_LABELS, fontsize=12, color=INK_2)
     ax.set_ylabel("PR-AUC", fontsize=12, color=INK_2)
-    ax.set_ylim(0, 0.72)
+    ax.set_ylim(0, 0.70)
+    ax.set_title("信贷案例：同一切分任务下两种口径的 PR-AUC 轨迹", fontsize=14.5,
+                 color=INK, weight="bold", pad=16)
     ax.tick_params(axis="y", colors=MUTED, labelsize=10)
     ax.grid(axis="y", color=LINE, linewidth=0.9, zorder=0)
     for side in ("top", "right"):
@@ -126,11 +121,15 @@ def main() -> None:
         ax.spines[side].set_color(LINE)
     ax.legend(loc="upper left", frameon=False, fontsize=11.5, labelcolor=INK_2)
 
-    fig.text(0.075, 0.075,
+    fig.text(0.075, 0.105,
+             "R3 两种口径都异常升高：全量目标编码把评估集标签编进特征；"
+             "契约模式下分组键跨 outer_role 时，原型直接拒绝运行。",
+             fontsize=11, color=INK_2)
+    fig.text(0.075, 0.068,
              "数据：events_credit.jsonl（默认口径）与 docs/测试报告.md 第 9 节契约模式实测值；"
              "合成数据，不含真实客户信息。",
              fontsize=10.5, color=MUTED)
-    fig.text(0.075, 0.045, "由 scripts/_gen_contract_chart.py 生成，可重复；数字以实测为准，不手工调整。",
+    fig.text(0.075, 0.038, "由 scripts/_gen_contract_chart.py 生成，可重复；数字以实测为准，不手工调整。",
              fontsize=10, color=MUTED)
 
     ASSETS.mkdir(parents=True, exist_ok=True)
