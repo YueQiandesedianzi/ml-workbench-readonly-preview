@@ -46,9 +46,10 @@ Windows 可直接运行 `frontend/start_server.bat`，其他平台把 `python` �
 
 | 明确未提供 | 说明 |
 | --- | --- |
-| 在线训练、人工写入、远端 Agent 执行 | 公开服务 `POST` 一律 405，其他未支持方法 501 |
+| 服务端/UI 写入 | `POST` 一律 405；写回只走本地 CLI，需显式 `--apply` |
+| 在线训练、远端 Agent 执行 | 原型只能在本机隔离副本中重跑 |
 | 多用户、权限系统、公网部署 | 服务仅监听 `127.0.0.1`，不是产品级部署方案 |
-| 门禁“通过/不通过”裁决 | 门禁位置由 `current_gate` 推断，界面显式标注“不等于已验收” |
+| 门禁“通过/不通过”裁决 | 门禁位置由 `current_gate` 推断，界面显式标注“不等于已验收”；写回只记录人类决定 |
 | Super-Agent 编排、知识检索、自动报告 | 属目标设计，不是当前实现清单（下图琥珀色区域） |
 
 <details>
@@ -224,7 +225,17 @@ python workbench_prototype_credit.py \
 - CV/集成案例内层 3 折只在 `outer_train` 内进行，另产出 `roc_auc_holdout`，融合改用冻结留出集评估；
 - 未传 `--contract` 时，两个原型与既有基线逐项一致，六份快照哈希不变。
 
-**阶段 3（写回 `decisions.jsonl`、自动更新 manifest、claim 冻结）未实现**：需要新的权限模型与审计设计，与当前只读边界冲突；设计稿见[阶段 3 方案](docs/方案-阶段3-写回.md)。
+**阶段 3（把结果写回 MMS 工件）分三步走**：3.1 `record-decision` 已实现——把人类决策追加进 `planning/decisions.jsonl`，
+默认 dry-run、需 `--apply`，带项目锁、写前备份、审计日志与按审计号回滚；**服务端与 UI 仍不暴露写回**（`POST` 405）。
+3.2（更新 manifest）与 3.3（落 run 产物、冻结协议）尚未实现，设计稿与待决事项见[阶段 3 方案](docs/方案-阶段3-写回.md)。
+
+```bash
+# 预览（不写任何文件），确认后加 --apply
+python workbench_contract.py record-decision \
+  --project tests/fixtures/mms_credit --actor human-YQDSDZ \
+  --decision method_chosen --reason "基线已验证，选择线性加多项式作为主方案" \
+  --action redirect --idempotency-key choose-main-1 --target-gate R5.5
+```
 
 ---
 
@@ -235,6 +246,7 @@ python workbench_prototype_credit.py \
 | 只读与集成回归 | `python -m unittest discover -s tests -v` | JSONL 关联、六案例回放、HTTP 边界与安全头、路径穿越、发布完整性、vendor 哈希、门禁白名单与只读性 |
 | 真实契约运行 | `WORKBENCH_RUN_CONTRACTS=1 python -m unittest tests.test_mms_integration.ContractRunTests -v` | 合同留痕、泄漏分配被拒绝、留出指标与冻结融合 |
 | 六原型隔离重跑 | `python tests/test_release.py -v --run-prototypes` | 逐案核对事件数 / 轮次 / 指标，并校验原始 JSONL 哈希不变 |
+| 写回回归 | `python -m unittest tests.test_writeback -v` | 校验规则、幂等、锁、审计、备份与回滚；确认服务端无写回入口 |
 | 图表布局与重叠 | `python scripts/_gen_architecture.py --check`、`python scripts/_check_overlap.py` | 架构图坐标级校验；其余 8 张 matplotlib 图的文本碰撞与越界 |
 | 界面自检与截图 | `node scripts/_check_ui.mjs --url http://127.0.0.1:8766 --require-gate --shots` | 案例视图（桌面/移动）与门禁视图的功能断言、DOM 重叠审计、截图复现 |
 | 发布完整性预检 | `python frontend/server.py --dump` | 缺快照时非零退出，不把缺失伪装成健康空案例 |
