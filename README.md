@@ -4,11 +4,13 @@
 
 **交付基线 `v0.1.0-readonly-preview`** · 6 个策展案例 · 192 条事件 · 17 个迭代轮次
 
-一个不需要数据库、不需要前端构建、只监听回环地址的**只读研究档案**：六个真实执行过的建模原型以事件快照形式留档，
+不需要数据库、不需要前端构建、只监听回环地址的**只读研究档案**：六个真实执行过的建模原型以事件快照留档，
 配套标准库 HTTP 回放器、DeepSeek Harness 只读插件，以及与
-[`materials-modeling-skills`](docs/集成方案-materials-modeling-skills.md) 门禁契约的只读对接。
+[`materials-modeling-skills`](docs/集成方案-materials-modeling-skills.md) 门禁契约的只读对接与契约驱动原型。
 
-![当前交付架构](docs/assets/机器学习建模探索工作台-当前交付架构图.png)
+![当前交付架构：离线原型 → 事件快照 → 纯函数回放 → 三条只读入口](docs/assets/机器学习建模探索工作台-当前交付架构图.png)
+
+<p align="center"><sub>▲ 当前交付架构（由 <code>scripts/_gen_architecture.py</code> 生成，可重复制图）</sub></p>
 
 ---
 
@@ -27,7 +29,6 @@ python -m unittest discover -s tests -v
 
 **环境：** Python 3.10+。只读回放与门禁视图只使用标准库，不需要 Node、npm、数据库、CDN 或模型 API Key；
 只有重跑六个原型额外需要 NumPy 与 scikit-learn（见 [`requirements.txt`](requirements.txt)）。
-
 Windows 可直接运行 `frontend/start_server.bat`，其他平台把 `python` 换成 `python3`。
 
 ---
@@ -40,7 +41,7 @@ Windows 可直接运行 `frontend/start_server.bat`，其他平台把 `python` �
 | 标准库只读 Web 服务 | `ThreadingHTTPServer` + 原生 HTML/CSS/JS，无构建步骤 |
 | 六个离线原型 | 可在隔离临时目录中重跑并核对事件数、轮次与指标 |
 | MMS 真实项目门禁视图 | 只读呈现 R0–R11 门禁位置、blockers、工件哈希与快照自带校验输出 |
-| 契约驱动原型 | 信贷与 CV/集成原型按冻结 `model_execution_contract.json` 切分，训练前强制分组泄漏校验 |
+| 契约驱动原型 | 按冻结 `model_execution_contract.json` 切分，训练前强制分组泄漏校验 |
 | DeepSeek Harness 插件 | Host-only 只读资源，复用同一回放逻辑与事实数据 |
 
 | 明确未提供 | 说明 |
@@ -48,7 +49,15 @@ Windows 可直接运行 `frontend/start_server.bat`，其他平台把 `python` �
 | 在线训练、人工写入、远端 Agent 执行 | 公开服务 `POST` 一律 405，其他未支持方法 501 |
 | 多用户、权限系统、公网部署 | 服务仅监听 `127.0.0.1`，不是产品级部署方案 |
 | 门禁“通过/不通过”裁决 | 门禁位置由 `current_gate` 推断，界面显式标注“不等于已验收” |
-| Super-Agent 编排、知识检索、自动报告 | 属[目标设计](docs/机器学习建模探索工作台-产品设计文档.md)，不是当前实现清单 |
+| Super-Agent 编排、知识检索、自动报告 | 属目标设计，不是当前实现清单（下图琥珀色区域） |
+
+<details>
+<summary><b>展开：目标架构（非当前实现）</b></summary>
+
+![Super-Agent 目标架构：琥珀色区域均为规划](docs/assets/机器学习建模探索工作台-SuperAgent架构图.png)
+
+该图依据[产品设计文档](docs/机器学习建模探索工作台-产品设计文档.md)重绘，**琥珀色虚线区域全部是规划**，底部蓝色“当前基线对照”才描述已实现代码。
+</details>
 
 产品设计文档描述长期目标；实际功能以本 README、源码与[测试报告](docs/测试报告.md)为准。
 仓库已推送至私有远端（分支 `main`），**未打 tag、未建 Release**。
@@ -57,47 +66,43 @@ Windows 可直接运行 `frontend/start_server.bat`，其他平台把 `python` �
 
 ## 三种使用入口
 
-### 1. 独立 Web 回放器（六个策展案例）
+| 入口 | 命令 | 说明 |
+| --- | --- | --- |
+| 独立 Web 回放器 | `python frontend/server.py` | 六案例切换、轮次、指标趋势、事件账本 |
+| 真实项目门禁视图 | `python frontend/server.py --project tests/fixtures/mms_credit` | 只读呈现 MMS 门禁与工件；也可用 `WORKBENCH_PROJECT` |
+| Harness 插件（Host-only） | 见[插件 README](plugins/deepseek-workbench/README.md) | `GET /_dsh/ml-workbench/cases`，不含 Client 页面 |
 
-```bash
-python frontend/server.py              # 默认 8000
-python frontend/server.py 8001         # 指定端口
+```mermaid
+flowchart LR
+    subgraph SRC["事实与契约"]
+        E["events*.jsonl<br/>六份策展快照"]
+        M["MMS 项目工件<br/>manifest / protocol / contract"]
+    end
+    E --> R["reconstruct_case<br/>纯函数回放"]
+    R --> API["GET /api/cases<br/>GET /api/case"]
+    R --> HOST["Harness Host 路由"]
+    M --> MMS["frontend/mms.py<br/>只读门禁适配"]
+    MMS --> PROJ["GET /api/project<br/>门禁板 + 工件哈希"]
+    API --> UI["原生 Web UI"]
+    PROJ --> UI
+    HOST --> CLI["Harness 前端消费只读 JSON"]
+    MMS -.->|"子进程调用上游校验脚本"| CHK["validate_* / check_group_leakage"]
 ```
-
-浏览器打开 <http://127.0.0.1:8000>，`Ctrl+C` 停止。
 
 > `frontend/index.html` 依赖 Python API，不能脱离服务双击使用，也不能用 GitHub Pages 替代该服务。
-
-### 2. 真实项目门禁视图（MMS 只读对接）
-
-```bash
-# 指定 MMS 项目根目录（含 planning/research_manifest.json）
-python frontend/server.py --project tests/fixtures/mms_credit
-
-# 可配置多个项目；也可用环境变量 WORKBENCH_PROJECT（路径分隔符分隔）
-WORKBENCH_PROJECT=/path/to/project python frontend/server.py
-```
-
-界面侧边栏出现“真实项目”入口，展示门禁位置、`allowed` 开关、blockers、`next_action`、
-canonical 工件存在性与 sha256，以及上游三个校验脚本的实际输出。规则：
-
-- 工件名必须命中白名单（canonical 清单 ∪ `research_manifest.artifacts` 声明），拒绝穿越、绝对路径与符号链接；
-- 只读取、只呈现，**不写入项目目录**，也不提供“通过门禁”按钮；
-- 上游校验脚本以子进程运行，输出经过路径脱敏与长度截断。
-
-### 3. DeepSeek Harness 插件（Host-only）
-
-插件源码与说明见 [`plugins/deepseek-workbench/`](plugins/deepseek-workbench/README.md)：向 Harness 注册
-`GET /_dsh/ml-workbench/cases`，复用同一回放逻辑与事实数据，不调用模型、不执行训练、不写入事件。
-**当前不含 Client 页面**，因此不会在侧边栏新增入口。
+> 门禁视图的工件名必须命中白名单（canonical 清单 ∪ `research_manifest.artifacts` 声明），拒绝穿越、绝对路径与符号链接，且**不写入项目目录**。
 
 ---
 
 ## 界面预览
 
-| 桌面回放 | 移动端回放 | 真实项目门禁 |
-| --- | --- | --- |
-| ![桌面布局](docs/assets/机器学习建模探索工作台-界面预览-桌面.png) | ![移动端布局](docs/assets/机器学习建模探索工作台-界面预览-移动端.png) | ![门禁视图](docs/assets/机器学习建模探索工作台-界面预览-门禁视图.png) |
+<table>
+<tr>
+<td width="44%" align="center"><img src="docs/assets/机器学习建模探索工作台-界面预览-桌面.png" width="100%" alt="桌面端回放界面" /><br/><sub>桌面：案例列表 · 指标趋势 · 事件账本</sub></td>
+<td width="20%" align="center"><img src="docs/assets/机器学习建模探索工作台-界面预览-移动端.png" width="100%" alt="移动端回放界面" /><br/><sub>移动端：顶部案例选择</sub></td>
+<td width="36%" align="center"><img src="docs/assets/机器学习建模探索工作台-界面预览-门禁视图.png" width="100%" alt="真实项目门禁视图" /><br/><sub>门禁：R0–R11 · 校验输出 · 工件哈希</sub></td>
+</tr>
+</table>
 
 三张截图均由浏览器冒烟脚本通过 Chrome DevTools Protocol 自动捕获（1440×1120 与 390×844），
 与[测试报告](docs/测试报告.md)第 8、9 节结果对应；图中内容来自合成数据案例，不含真实个人信息。
@@ -106,55 +111,105 @@ canonical 工件存在性与 sha256，以及上游三个校验脚本的实际输
 
 ## 六个演示案例
 
-| 案例 | 探索内容 | 事件 / 轮次 | 展示重点 |
+| # | 案例 | 事件 / 轮次 | 展示重点 |
 | --- | --- | ---: | --- |
-| 最小骨架 | 事件源、方案审批与权限护栏；合成占位指标 | 27 / 3 | Val-AUC 0.7328 → 0.7648 |
-| 乳腺癌调参 | scikit-learn 内置乳腺癌数据；逻辑回归调 C | 18 / 2 | Val-AUC 0.9826 → 0.9915 |
-| 特征工程 | 多项式交互、特征选择与模型比较 | 27 / 3 | Val-AUC 0.6057 → 0.8854 |
-| 信贷泄漏检测 | 不平衡、缺失、高基数与目标编码 | 36 / 4 | 检出异常 ROC-AUC 0.9316 并纠正泄漏 |
-| 方案推荐 | 任务画像、批量尝试、裁剪精修 | 42 / 2 | 多方案负结果与收敛停止 |
-| CV 与集成 | 三折交叉验证、多模型家族与融合 | 42 / 3 | 平均融合 0.7979 < 最优单模型 0.8010 |
+| 1 | 乳腺癌调参 | 18 / 2 | Val-AUC 0.9826 → 0.9915 |
+| 2 | 特征工程 | 27 / 3 | Val-AUC 0.6057 → 0.8854 |
+| 3 | 信贷泄漏检测 | 36 / 4 | 检出异常 ROC-AUC 0.9316 并纠正泄漏 |
+| 4 | 方案推荐 | 42 / 2 | 多方案负结果与收敛停止 |
+| 5 | CV 与集成 | 42 / 3 | 平均融合 0.7979 < 最优单模型 0.8010 |
+| — | 最小骨架 | 27 / 3 | 事件源、方案审批与权限护栏（合成占位指标） |
 | **合计** | **六个案例** | **192 / 17** | 六份随仓库提交的只读快照 |
+
+<table>
+<tr>
+<td width="50%" align="center"><img src="docs/assets/案例1过程-乳腺癌诊断.png" width="100%" alt="乳腺癌诊断案例过程" /><br/><sub>案例 1 · 真实数据上的超参搜索</sub></td>
+<td width="50%" align="center"><img src="docs/assets/案例2过程-特征构建+特征选择.png" width="100%" alt="特征构建与选择案例过程" /><br/><sub>案例 2 · 多项式交互 + 互信息选择</sub></td>
+</tr>
+<tr>
+<td align="center"><img src="docs/assets/案例3过程-信贷违约.png" width="100%" alt="信贷违约案例过程" /><br/><sub>案例 3 · 不平衡 / 缺失 / 高基数与目标编码泄漏</sub></td>
+<td align="center"><img src="docs/assets/案例4过程-方案推荐+多方案试错.png" width="100%" alt="方案推荐案例过程" /><br/><sub>案例 4 · 任务画像、批量尝试与裁剪精修</sub></td>
+</tr>
+<tr>
+<td colspan="2" align="center"><img src="docs/assets/案例5过程-交叉验证+集成融合.png" width="62%" alt="交叉验证与集成案例过程" /><br/><sub>案例 5 · 三折交叉验证与多家族融合</sub></td>
+</tr>
+</table>
 
 乳腺癌案例只保存聚合配置与指标，不含患者记录；其余案例使用脚本生成的合成数据，不对应真实客户或个人。
 
 ---
 
-## 架构与数据流
+## 事件模型与回放
 
-```text
-六个离线原型（可选、隔离重跑）        MMS 项目目录（canonical 工件）
-        │ 生成 / 策展                   │ research_manifest / split_protocol
-        ▼                               │ model_execution_contract / decisions
-   events*.jsonl（事实源）              ▼
-        │ parse_events            frontend/mms.py（只读门禁适配）
-        ▼                               │ 调用快照自带校验脚本
-   reconstruct_case（纯函数回放）       ▼
-        │                     GET /api/project（门禁板 + 工件哈希）
-        ┌───────┴────────┐               │
-        ▼                ▼               ▼
-只读 HTTP API / 静态页   Harness Host   原生 Web UI 的“真实项目”视图
-        ▼                ▼
-原生 Web UI              Harness 前端消费只读 JSON
+```mermaid
+flowchart LR
+    A["plan.proposed<br/>提出方案与假设"] --> B["plan.approved<br/>人类审批"]
+    B --> C["task.created<br/>任务与输入输出契约"]
+    C --> D["run.completed<br/>配置 / 种子 / 指标 / 哈希"]
+    D --> E["run.reproducibility_verified<br/>函数级复算"]
+    D --> F["finding.proposed<br/>结论 / 负结果 / 异常"]
+    F --> G["finding.confirmed<br/>人类确认"]
+    G --> H["decision.recorded<br/>决策与理由"]
+    H --> I["round.closed<br/>轮次归档"]
+    I --> A
+    style F fill:#fbefed,stroke:#b5524d
+    style G fill:#e9f4f1,stroke:#177a73
 ```
 
-- **事实层**：根目录六份 `events*.jsonl` 是策展演示输入，不是运行缓存。
-- **回放层**：`frontend/server.py` 的 `reconstruct_case` 聚合 Plan / Task / Run / Finding / Decision / Round，纯函数、不修改源事件。
-- **契约层**：`workbench_contract.py` 让原型读取冻结合同、训练前跑分组泄漏校验、在事件中记录 `contract_id` / `protocol_hash`。
-- **入口层**：`GET /api/cases`、`GET /api/case?name=`、`GET /api/project`、`GET /api/project/artifact` 与 Harness Host 路由。
+每个 `run` 必须挂在一个 `plan` 的假设下，每个 `decision` 携带理由与证据引用；
+负结果与异常是一等公民，不会被过滤掉。
 
+<details>
+<summary><b>展开：对象关系图与一次完整运行过程</b></summary>
+
+![对象关系图：Plan / Task / Run / Finding / Decision / Round](docs/assets/机器学习建模探索工作台-对象关系图.png)
+
+![运行过程：一轮探索的事件顺序](docs/assets/机器学习建模探索工作台-运行过程.png)
+</details>
+
+`reconstruct_case` 是纯函数：不修改源事件对象，重复调用结果一致（有回归测试约束）。
 模块职责与图例见[架构说明](docs/架构说明.md)。
 
 ---
 
 ## 与 materials-modeling-skills 的集成（阶段 1 + 2）
 
-上游 v0.2 以 **vendor 只读快照**进入仓库（[`integrations/`](integrations/README.md)，67 个文件，`MANIFEST.json` 提供逐文件 sha256），
+上游 v0.2 以 **vendor 只读快照**进入仓库（[`integrations/`](integrations/README.md)，67 个文件，`MANIFEST.json` 提供逐文件 sha256）。
 工作台只负责读取与呈现，门禁与契约的解释权仍在上游 `AGENTS.md`。设计与验收对照见[集成方案](docs/集成方案-materials-modeling-skills.md)。
 
-**只看不写（阶段 1）**：门禁板呈现 `current_gate`、`allowed`、blockers、`next_action`、工件哈希与三个校验脚本输出。
+```mermaid
+flowchart LR
+    A["R0-R1<br/>选题与设计"] --> B["R2<br/>数据谱系"] --> C["R3<br/>验证协议冻结"] --> D["R4<br/>特征契约"]
+    D --> E["R4.5<br/>执行合同"] --> F["R5-R5.5<br/>方法筛选与人类选择"] --> G["R6<br/>代码与运行审查"]
+    G --> H["R7<br/>内部验证"] --> I["R8<br/>外部验证"] --> J["R9<br/>下一批实验"] --> K["R10-R11<br/>claim 冻结与终审"]
+    style G fill:#e9f4f1,stroke:#177a73,stroke-width:2px
+```
 
-**契约驱动（阶段 2）**：
+上图是门禁全链路；工作台门禁视图会把 `current_gate` 标为“当前”，并同时声明**这不等于已验收**。
+
+### 契约驱动原型（阶段 2）
+
+```mermaid
+sequenceDiagram
+    participant Proto as 原型
+    participant Contract as workbench_contract
+    participant Check as check_group_leakage
+    participant Log as events_*.jsonl
+    Proto->>Contract: 提供冻结契约路径
+    Contract->>Check: 校验分组键是否跨 outer_role
+    alt 校验通过
+        Check-->>Contract: PASS
+        Contract-->>Proto: 冻结切分索引
+        Proto->>Log: run.completed 附带 contract_id 与 protocol_hash
+    else 校验失败或分配缺行
+        Check-->>Contract: group leakage
+        Contract-->>Proto: 拒绝运行，退出码 2，不写日志
+    end
+```
+
+![契约模式对照：默认随机分层 vs 冻结合同分组留出](docs/assets/机器学习建模探索工作台-契约模式对照图.png)
+
+<p align="center"><sub>▲ 信贷案例两种切分口径的 PR-AUC 轨迹（由 <code>scripts/_gen_contract_chart.py</code> 从留档事件与实测值生成）</sub></p>
 
 ```bash
 # 真实契约运行默认跳过；显式开启后执行两个原型（需要 numpy / scikit-learn）
@@ -165,10 +220,7 @@ python workbench_prototype_credit.py \
   --contract tests/fixtures/mms_credit/planning/model_execution_contract.json
 ```
 
-行为要点：
-
-- 合同状态不是 `READY`、分配未覆盖全部行、或分组键跨角色时，原型**以非零码退出且不写事件日志**；
-- 信贷案例按 `segment_id` 分组留出，四轮 PR-AUC 为 **0.2025 / 0.2143 / 0.5279 / 0.2003**——第 3 轮的全量目标编码仍表现为异常升高，但跨组泄漏已不可能被当成合法切分；
+- 信贷案例按 `segment_id` 分组留出，四轮 PR-AUC 为 **0.2025 / 0.2143 / 0.5279 / 0.2003**：第 3 轮的全量目标编码仍表现为异常升高，但跨组泄漏已不可能被当成合法切分；
 - CV/集成案例内层 3 折只在 `outer_train` 内进行，另产出 `roc_auc_holdout`，融合改用冻结留出集评估；
 - 未传 `--contract` 时，两个原型与既有基线逐项一致，六份快照哈希不变。
 
@@ -189,17 +241,20 @@ python workbench_prototype_credit.py \
 > **不要直接对唯一留档运行根目录原型。** 基础案例以追加模式写入，另外五个案例会先删除同名日志再重建。
 > 始终使用临时副本或上述隔离测试；冻结 fixture 由 `python scripts/make_credit_contract_fixture.py` 从同一数据生成过程派生。
 
-重新生成架构图（覆盖 `docs/assets/` 同名文件）：
+### 重新生成本文中的图
 
 ```bash
 python -m pip install -r requirements-dev.txt
-python scripts/_gen_architecture.py     # 当前架构 + 目标架构，含 SVG 与布局自检
-python scripts/_gen_er.py
-python scripts/_gen_sequence.py
-python scripts/_gen_process_all.py
+python scripts/_gen_architecture.py       # 当前架构 + 目标架构（SVG + PNG，含布局自检）
+python scripts/_gen_contract_chart.py     # 契约模式对照图
+python scripts/_gen_er.py                 # 对象关系图
+python scripts/_gen_sequence.py           # 运行过程图
+python scripts/_gen_process_all.py        # 五个案例过程图
 ```
 
-本次实际环境、通过/跳过项与限制见[测试报告](docs/测试报告.md)；这里不把未运行的 CI、浏览器自动化或其他平台验证写成“已通过”。
+界面截图由仓库外的浏览器冒烟脚本生成，不随仓库分发；见[测试报告](docs/测试报告.md)。
+
+本次实际环境、通过/跳过项与限制记录在[测试报告](docs/测试报告.md)；这里不把未运行的 CI、浏览器自动化或其他平台验证写成“已通过”。
 
 ---
 
@@ -232,15 +287,12 @@ ml-workbench-readonly-preview/
 │   └── start_server.bat
 ├── plugins/deepseek-workbench/          # DeepSeek Harness 插件版（Host-only 只读适配）
 ├── integrations/materials-modeling-skills/  # MMS v0.2 只读快照（MIT，含 MANIFEST 哈希）
-├── scripts/
-│   ├── _gen_architecture.py            # 当前架构与目标架构，可重复制图
-│   ├── _gen_er.py / _gen_sequence.py / _gen_process_all.py
-│   └── make_credit_contract_fixture.py # 生成冻结契约 fixture
+├── scripts/                            # 制图、fixture 生成与发布辅助脚本
 ├── docs/
 │   ├── 架构说明.md / 开发说明.md / 测试报告.md
 │   ├── 集成方案-materials-modeling-skills.md
 │   ├── 机器学习建模探索工作台-产品设计文档.md
-│   └── assets/                         # 架构/ER/时序/案例过程图与界面预览截图
+│   └── assets/                         # 架构/ER/时序/案例过程/界面预览/契约对照图
 ├── tests/                              # 发布、HTTP、MMS 集成与隔离原型测试
 │   └── fixtures/                       # 冻结契约 fixture（泄漏变体运行时派生）
 └── .github/workflows/check.yml
@@ -260,7 +312,7 @@ ml-workbench-readonly-preview/
 
 - Breast Cancer Wisconsin (Diagnostic) 数据由 scikit-learn 自带；快照只包含聚合指标与配置。
 - 六份展示日志已在发布前做常见密钥、邮箱与本机路径检查。
-- 架构图由仓库脚本重绘；ER、时序与案例过程图由仓库脚本或生成流程制作。公开前仍应由作者确认素材与引用授权。
+- 架构图、对象关系图、运行过程图、案例过程图与契约对照图均由 `scripts/` 下脚本重绘，可重复、可审查；公开前仍应由作者确认素材与引用授权。
 - 界面预览截图由浏览器冒烟脚本自动生成，展示合成数据案例，不含真实个人信息；重新生成时不得替换为真实用户数据。
 - `integrations/materials-modeling-skills/` 是上游 v0.2 的只读快照（MIT，上游版权人未署名），保留 `MANIFEST.json` 供逐文件校验；本仓库不主张其版权。
 - 仓库提供 MIT 许可证文本示例，但 [`LICENSE`](LICENSE) 仍有版权人占位符。**正式公开前请确认许可证选择并替换真实版权人；添加 MIT 文本本身不等于已完成授权决定。**
