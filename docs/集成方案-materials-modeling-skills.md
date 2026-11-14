@@ -28,7 +28,7 @@
 | 决策记录 | `decision.*` 事件（有 actor/理由/证据） | `planning/decisions.jsonl`，明确人类专属决策清单 |
 | 前端 | 原生 HTML/CSS/JS 只读页面 + Host-only 插件 | 无 UI；AGENTS.md 明确“不要以仪表盘推断完成度” |
 | 依赖 | 仅 Python 标准库（重跑原型另需 numpy/sklearn） | 校验脚本**纯标准库**；schema 为 JSON Schema 文档 |
-| 许可证 | MIT 文本 + 版权人占位符 | MIT，`Copyright (c) 2026` 未署名 |
+| 许可证 | MIT，版权人 `YueQiandesedianzi` | MIT，`Copyright (c) 2026` 未署名 |
 
 关键结论：**依赖形态兼容**——MMS 的 `scripts/*.py` 只用 `argparse/json/csv/pathlib`，可与 WB 的 stdlib-only 后端直接共进程调用，不需要引入 `jsonschema`。
 
@@ -157,7 +157,7 @@
 
 ### 阶段 3（另议）：闭环写回
 
-需要先解决：写权限模型、审计日志、并发、`decisions.jsonl` 的人类归属校验、与现有只读测试的重写。**本方案不建议在阶段 1/2 内触碰。**
+需要先解决：写权限模型、审计日志、并发、`decisions.jsonl` 的人类归属校验、与现有只读测试的重写。**本方案不建议在阶段 1/2 内触碰**；具体设计见[阶段 3 方案](方案-阶段3-写回.md)。
 
 ## 6. 依赖与兼容策略
 

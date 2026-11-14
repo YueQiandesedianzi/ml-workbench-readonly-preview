@@ -60,7 +60,7 @@ Windows 可直接运行 `frontend/start_server.bat`，其他平台把 `python` �
 </details>
 
 产品设计文档描述长期目标；实际功能以本 README、源码与[测试报告](docs/测试报告.md)为准。
-仓库已推送至私有远端（分支 `main`），**未打 tag、未建 Release**。
+仓库已推送至私有远端（分支 `main`），发布标签见 [Releases](https://github.com/YueQiandesedianzi/ml-workbench-readonly-preview/releases)。
 
 ---
 
@@ -224,7 +224,7 @@ python workbench_prototype_credit.py \
 - CV/集成案例内层 3 折只在 `outer_train` 内进行，另产出 `roc_auc_holdout`，融合改用冻结留出集评估；
 - 未传 `--contract` 时，两个原型与既有基线逐项一致，六份快照哈希不变。
 
-**阶段 3（写回 `decisions.jsonl`、自动更新 manifest、claim 冻结）未实现**：需要新的权限模型与审计设计，与当前只读边界冲突。
+**阶段 3（写回 `decisions.jsonl`、自动更新 manifest、claim 冻结）未实现**：需要新的权限模型与审计设计，与当前只读边界冲突；设计稿见[阶段 3 方案](docs/方案-阶段3-写回.md)。
 
 ---
 
@@ -298,7 +298,7 @@ ml-workbench-readonly-preview/
 ├── scripts/                            # 制图、fixture 生成与发布辅助脚本
 ├── docs/
 │   ├── 架构说明.md / 开发说明.md / 测试报告.md
-│   ├── 集成方案-materials-modeling-skills.md
+│   ├── 集成方案-materials-modeling-skills.md / 方案-阶段3-写回.md
 │   ├── 机器学习建模探索工作台-产品设计文档.md
 │   └── assets/                         # 架构/ER/时序/案例过程/界面预览/契约对照图
 ├── tests/                              # 发布、HTTP、MMS 集成与隔离原型测试
@@ -323,4 +323,4 @@ ml-workbench-readonly-preview/
 - 架构图、对象关系图、运行过程图、案例过程图与契约对照图均由 `scripts/` 下脚本重绘，可重复、可审查；公开前仍应由作者确认素材与引用授权。
 - 界面预览截图由浏览器冒烟脚本自动生成，展示合成数据案例，不含真实个人信息；重新生成时不得替换为真实用户数据。
 - `integrations/materials-modeling-skills/` 是上游 v0.2 的只读快照（MIT，上游版权人未署名），保留 `MANIFEST.json` 供逐文件校验；本仓库不主张其版权。
-- 仓库提供 MIT 许可证文本示例，但 [`LICENSE`](LICENSE) 仍有版权人占位符。**正式公开前请确认许可证选择并替换真实版权人；添加 MIT 文本本身不等于已完成授权决定。**
+- 本仓库以 MIT 许可证发布，版权人为 `YueQiandesedianzi`（见 [`LICENSE`](LICENSE)）；`integrations/materials-modeling-skills/` 的版权归上游作者所有。
