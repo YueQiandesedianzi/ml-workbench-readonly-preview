@@ -13,6 +13,8 @@
 - 新增只读门禁视图：`frontend/mms.py` + `GET /api/project`、`GET /api/project/artifact`，前端“真实项目”入口呈现 R0–R11 门禁位置、allowed 开关、blockers、next_action、工件哈希与快照自带校验脚本输出；不写入项目、不提供“通过门禁”动作。
 - 新增契约驱动原型：`workbench_contract.py` 让信贷与 CV/集成两个原型读取冻结 `model_execution_contract.json`、训练前强制 `check_group_leakage.py`、在 `run.completed` 记录 `contract_id`/`protocol_hash`；未传 `--contract` 时与既有基线逐项一致。
 - 新增 `tests/test_mms_integration.py`（默认 19 项，真实契约运行由 `WORKBENCH_RUN_CONTRACTS=1` 启用）与 `scripts/make_credit_contract_fixture.py` 生成的冻结 fixture。
+- README 改为图文版：新增契约模式对照图与 4 张 Mermaid 图，复用对象关系图、运行过程图与五张案例过程图。
+- 新增 `scripts/_check_overlap.py`（渲染期文本碰撞审计）并修复对象关系图 10 处、契约图 4 处标签重叠；三张界面截图对应的页面经 DOM 审计确认零重叠。
 - 重写根 README，补齐两种使用方式、192 条事件 / 17 轮案例索引、测试命令、架构、安全与复现边界。
 - 新增发布完整性回归：已登记快照缺失时，案例 API 返回结构化 `503`，`--dump` 在输出摘要前非零退出。
 - 修复 `reconstruct_case` 修改输入事件中方案状态的问题，回放现在不修改源事件对象。

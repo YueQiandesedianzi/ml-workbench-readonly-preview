@@ -81,16 +81,23 @@ for a, b, label, cf, ct, dashed in edges:
     ex, ey = bxc - t*dx, byc - t*dy
     ls = "--" if dashed else "-"
     ax.plot([sx, ex], [sy, ey], color="#3a6ea5", lw=1.4, ls=ls, zorder=1)
-    off = 0.11
-    ax.text(axc + (t + off)*dx, ayc + (t + off)*dy, cf,
+
+    # 基数标签只占自由线段靠端点的四分之一，关系名移到连线的垂线方向，
+    # 避免短连线（如 Plan→Task、Task→Agent）上三个标签互相压字。
+    free = max(0.0, 0.5 - t)
+    step = 0.25 * free
+    length = max(1e-6, (dx ** 2 + dy ** 2) ** 0.5)
+    px, py = -dy / length, dx / length
+    side = 0.30 if label in {"包含", "分解", "发起"} else -0.30
+    ax.text(axc + (t + step)*dx, ayc + (t + step)*dy, cf,
             fontsize=10, color="#1f3864", weight="bold",
             ha="center", va="center", zorder=5,
             bbox=dict(boxstyle="round,pad=0.18", fc="white", ec="none", alpha=0.92))
-    ax.text(bxc - (t + off)*dx, byc - (t + off)*dy, ct,
+    ax.text(bxc - (t + step)*dx, byc - (t + step)*dy, ct,
             fontsize=10, color="#1f3864", weight="bold",
             ha="center", va="center", zorder=5,
             bbox=dict(boxstyle="round,pad=0.18", fc="white", ec="none", alpha=0.92))
-    ax.text(axc + 0.5*dx, ayc + 0.5*dy, label,
+    ax.text(axc + 0.5*dx + side*px, ayc + 0.5*dy + side*py, label,
             fontsize=9.5, color="#555555",
             ha="center", va="center", zorder=5,
             bbox=dict(boxstyle="round,pad=0.22", fc="#ffffff", ec="#c9d7ea", lw=0.8))
