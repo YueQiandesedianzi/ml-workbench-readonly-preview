@@ -1,4 +1,5 @@
-# 离线原型运行依赖；只读 frontend/server.py 不需要安装第三方包。
-# 已在 NumPy 2.3.5 / scikit-learn 1.7.2 下验证。
+# 原型与 v0.2 核心的运行依赖；只读回放（frontend/server.py）不需要安装第三方包。
+# 已在 NumPy 2.3.5 / pandas 2.3.3 / scikit-learn 1.7.2 下验证。
 numpy>=1.26
+pandas>=2.0
 scikit-learn>=1.3,<2
