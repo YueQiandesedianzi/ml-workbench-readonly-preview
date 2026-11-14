@@ -123,5 +123,7 @@ CASES = [
 ]
 
 for i, (title, rounds) in enumerate(CASES, 1):
-    out = ASSETS / f"案例{i}过程-{title.split('·')[1].split('（')[0].strip()}.png"
+    # 文件名不含空格，便于在 README / HTML 中直接作为图片路径引用。
+    name = title.split('·')[1].split('（')[0].strip().replace(" ", "")
+    out = ASSETS / f"案例{i}过程-{name}.png"
     draw_process(title, rounds, out)
