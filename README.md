@@ -61,7 +61,8 @@ Windows 可直接运行 `frontend/start_server.bat`，其他平台把 `python` �
 </details>
 
 产品设计文档描述长期目标；实际功能以本 README、源码与[测试报告](docs/测试报告.md)为准。
-仓库已推送至私有远端（分支 `main`），发布标签见 [Releases](https://github.com/YueQiandesedianzi/ml-workbench-readonly-preview/releases)。
+v0.2（DSH 回归执行版）的宿主能力核实结果、里程碑拆解与状态矩阵见[实施计划](docs/v0.2-实施计划.md)。
+本仓库已推送至私有远端（分支 `main`），发布标签见 [Releases](https://github.com/YueQiandesedianzi/ml-workbench-readonly-preview/releases)。
 
 ---
 
@@ -311,6 +312,7 @@ ml-workbench-readonly-preview/
 ├── docs/
 │   ├── 架构说明.md / 开发说明.md / 测试报告.md
 │   ├── 集成方案-materials-modeling-skills.md / 方案-阶段3-写回.md
+│   ├── v0.2-实施计划.md
 │   ├── 机器学习建模探索工作台-产品设计文档.md
 │   └── assets/                         # 架构/ER/时序/案例过程/界面预览/契约对照图
 ├── tests/                              # 发布、HTTP、MMS 集成与隔离原型测试
