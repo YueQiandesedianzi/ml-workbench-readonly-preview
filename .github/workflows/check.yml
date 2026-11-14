@@ -14,7 +14,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -34,3 +34,18 @@ jobs:
           WORKBENCH_RUN_CONTRACTS: "1"
       - name: Check JavaScript syntax
         run: node --check frontend/app.js
+      - name: Check architecture figure layout
+        run: python scripts/_gen_architecture.py --check
+      # 文本碰撞审计依赖中文字体渲染，只在字体与开发环境一致的 Windows 上作为门禁。
+      - name: Check figure text overlap
+        if: runner.os == 'Windows'
+        run: |
+          python -m pip install -r requirements-dev.txt
+          python scripts/_check_overlap.py
+      # 界面自检需要 Chrome；Ubuntu 运行器自带 google-chrome-stable。
+      - name: Check UI layout and screenshots
+        if: runner.os == 'Linux'
+        run: |
+          python frontend/server.py 8766 --project tests/fixtures/mms_credit &
+          sleep 4
+          node scripts/_check_ui.mjs --url http://127.0.0.1:8766 --require-gate

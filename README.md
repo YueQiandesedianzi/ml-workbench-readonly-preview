@@ -104,8 +104,8 @@ flowchart LR
 </tr>
 </table>
 
-三张截图均由浏览器冒烟脚本通过 Chrome DevTools Protocol 自动捕获（1440×1120 与 390×844），
-与[测试报告](docs/测试报告.md)第 8、9 节结果对应；图中内容来自合成数据案例，不含真实个人信息。
+三张截图均由 [`scripts/_check_ui.mjs`](scripts/_check_ui.mjs) 通过 Chrome DevTools Protocol 自动捕获（1440×1120 与 390×844），
+同一环境重复运行可得到逐字节一致的结果，与[测试报告](docs/测试报告.md)第 8、9、10 节结果对应；图中内容来自合成数据案例，不含真实个人信息。
 
 ---
 
@@ -235,13 +235,15 @@ python workbench_prototype_credit.py \
 | 只读与集成回归 | `python -m unittest discover -s tests -v` | JSONL 关联、六案例回放、HTTP 边界与安全头、路径穿越、发布完整性、vendor 哈希、门禁白名单与只读性 |
 | 真实契约运行 | `WORKBENCH_RUN_CONTRACTS=1 python -m unittest tests.test_mms_integration.ContractRunTests -v` | 合同留痕、泄漏分配被拒绝、留出指标与冻结融合 |
 | 六原型隔离重跑 | `python tests/test_release.py -v --run-prototypes` | 逐案核对事件数 / 轮次 / 指标，并校验原始 JSONL 哈希不变 |
+| 图表布局与重叠 | `python scripts/_gen_architecture.py --check`、`python scripts/_check_overlap.py` | 架构图坐标级校验；其余 8 张 matplotlib 图的文本碰撞与越界 |
+| 界面自检与截图 | `node scripts/_check_ui.mjs --url http://127.0.0.1:8766 --require-gate --shots` | 案例视图（桌面/移动）与门禁视图的功能断言、DOM 重叠审计、截图复现 |
 | 发布完整性预检 | `python frontend/server.py --dump` | 缺快照时非零退出，不把缺失伪装成健康空案例 |
 | 前端语法（可选） | `node --check frontend/app.js` | Node 只用于开发检查，不是运行依赖 |
 
 > **不要直接对唯一留档运行根目录原型。** 基础案例以追加模式写入，另外五个案例会先删除同名日志再重建。
 > 始终使用临时副本或上述隔离测试；冻结 fixture 由 `python scripts/make_credit_contract_fixture.py` 从同一数据生成过程派生。
 
-### 重新生成本文中的图
+### 重新生成本文中的图与截图
 
 ```bash
 python -m pip install -r requirements-dev.txt
@@ -250,9 +252,15 @@ python scripts/_gen_contract_chart.py     # 契约模式对照图
 python scripts/_gen_er.py                 # 对象关系图
 python scripts/_gen_sequence.py           # 运行过程图
 python scripts/_gen_process_all.py        # 五个案例过程图
+
+# 三张界面截图（另开一个终端启动服务）
+python frontend/server.py 8766 --project tests/fixtures/mms_credit
+node scripts/_check_ui.mjs --url http://127.0.0.1:8766 --require-gate --shots
 ```
 
-界面截图由仓库外的浏览器冒烟脚本生成，不随仓库分发；见[测试报告](docs/测试报告.md)。
+改图后建议跑一次布局回归：`python scripts/_gen_architecture.py --check` 与 `python scripts/_check_overlap.py`
+（后者会重跑全部 matplotlib 制图脚本、只捕获不落盘，发现文本碰撞时以非零码退出）。
+界面自检脚本只依赖 Node 内置能力与 Chrome（可用 `CHROME_PATH` 指定浏览器），不带 `--shots` 时只做断言与重叠审计、不改动仓库里的图片。
 
 本次实际环境、通过/跳过项与限制记录在[测试报告](docs/测试报告.md)；这里不把未运行的 CI、浏览器自动化或其他平台验证写成“已通过”。
 
