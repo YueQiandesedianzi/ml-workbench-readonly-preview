@@ -5,26 +5,29 @@ import { fileURLToPath } from 'node:url'
 export const inject = ['webServer', 'subprocess']
 
 const ROUTE = '/_dsh/ml-workbench/cases'
+const ROUTE_PROJECTS = '/_dsh/ml-workbench/projects'
 const MAX_OUTPUT = 4 * 1024 * 1024
 const MAX_ERROR = 32 * 1024
 const TIMEOUT_MS = 15000
 const moduleDirectory = dirname(fileURLToPath(import.meta.url))
 const replayScript = resolve(moduleDirectory, 'replay.py')
+const projectsScript = resolve(moduleDirectory, 'm1_projects.py')
 const defaultRoot = resolve(moduleDirectory, '..', '..')
 
 function configuration(config) {
-  if (config === undefined || config === null) return { root: defaultRoot, python: '' }
+  if (config === undefined || config === null) return { root: defaultRoot, python: '', projectsRoot: '' }
   if (typeof config !== 'object' || Array.isArray(config)) {
     throw new TypeError('ML workbench config must be an object.')
   }
-  for (const key of ['workbenchRoot', 'pythonPath']) {
-    if (typeof config[key] !== 'string') {
+  for (const key of ['workbenchRoot', 'pythonPath', 'projectsRoot']) {
+    if (config[key] !== undefined && typeof config[key] !== 'string') {
       throw new TypeError(`ML workbench ${key} must be a string (empty selects automatic detection).`)
     }
   }
   return {
-    root: config.workbenchRoot.trim() ? resolve(config.workbenchRoot.trim()) : defaultRoot,
-    python: config.pythonPath.trim() || (process.platform === 'win32' ? 'python' : 'python3'),
+    root: (config.workbenchRoot ?? '').trim() ? resolve(config.workbenchRoot.trim()) : defaultRoot,
+    python: (config.pythonPath ?? '').trim() || (process.platform === 'win32' ? 'python' : 'python3'),
+    projectsRoot: (config.projectsRoot ?? '').trim(),
   }
 }
 
@@ -79,14 +82,13 @@ async function readStream(stream, maximum) {
   return Buffer.concat(chunks).toString('utf8')
 }
 
-async function runReplay(ctx, settings, selected, signal) {
+async function runScript(ctx, settings, script, extraArgs, signal) {
   const controller = new AbortController()
   const stop = () => controller.abort()
   signal.addEventListener('abort', stop, { once: true })
   const env = { PYTHONDONTWRITEBYTECODE: '1', PYTHONIOENCODING: 'utf-8', PYTHONUNBUFFERED: '1' }
   const executable = await ctx.subprocess.resolveExecutable(settings.python, env, controller.signal)
-  const argv = [executable, replayScript, '--root', settings.root]
-  if (selected !== null) argv.push('--case', selected)
+  const argv = [executable, script, '--root', settings.root, ...extraArgs]
   const child = ctx.subprocess.spawn({
     argv,
     cwd: settings.root,
@@ -124,8 +126,14 @@ function errorMessage(error) {
   return text.replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, 800)
 }
 
+/** 只接受无查询参数的精确请求；两项只读资源共用同一套校验与错误形状。 */
+function exactOnly(url) {
+  return [...url.searchParams.keys()].length === 0
+}
+
 export function apply(ctx, config) {
   const settings = configuration(config)
+
   ctx.effect(() => ctx.webServer.register({
     kind: 'exact',
     path: ROUTE,
@@ -138,10 +146,29 @@ export function apply(ctx, config) {
           return response(400, { ok: false, error: 'Only an optional case parameter is supported.' })
         }
         const selected = url.searchParams.has('case') ? url.searchParams.get('case') : null
-        return response(200, await runReplay(ctx, settings, selected, request.signal))
+        const args = selected === null ? [] : ['--case', selected]
+        return response(200, await runScript(ctx, settings, replayScript, args, request.signal))
       } catch (error) {
         return response(503, { ok: false, error: 'replay-unavailable', message: errorMessage(error) })
       }
     },
   }), 'ml-workbench: read-only replay resource')
+
+  ctx.effect(() => ctx.webServer.register({
+    kind: 'exact',
+    path: ROUTE_PROJECTS,
+    async resource(request, peer) {
+      if (!admit(request, peer)) return response(403, { ok: false, error: 'forbidden' })
+      try {
+        const url = new URL(request.url)
+        if (!exactOnly(url)) {
+          return response(400, { ok: false, error: 'This read-only resource accepts no query parameters.' })
+        }
+        const args = settings.projectsRoot ? ['--projects-root', settings.projectsRoot] : []
+        return response(200, await runScript(ctx, settings, projectsScript, args, request.signal))
+      } catch (error) {
+        return response(503, { ok: false, error: 'projects-unavailable', message: errorMessage(error) })
+      }
+    },
+  }), 'ml-workbench: read-only run summary resource')
 }

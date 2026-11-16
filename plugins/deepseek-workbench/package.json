@@ -13,6 +13,7 @@
   "files": [
     "index.js",
     "replay.py",
+    "m1_projects.py",
     "cordis.patch.yml",
     "locale/*.json",
     "icon.svg",
