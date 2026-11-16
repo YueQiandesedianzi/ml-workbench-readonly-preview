@@ -6,3 +6,5 @@
         # Set workbenchRoot explicitly in an installed-only copy of this package.
         workbenchRoot: ''
         pythonPath: ''
+        # 可选：v0.2（M1）项目集合目录。留空时读取 <workbenchRoot>/projects。
+        projectsRoot: ''

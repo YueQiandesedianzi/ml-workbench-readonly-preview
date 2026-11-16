@@ -21,6 +21,7 @@ import urllib.error
 import urllib.request
 
 ROUTE = "/_dsh/ml-workbench/cases"
+ROUTE_PROJECTS = "/_dsh/ml-workbench/projects"
 EXPECTED = {
     "events.jsonl": (3, 27),
     "events_sklearn.jsonl": (2, 18),
@@ -113,6 +114,26 @@ def main() -> int:
     status_host, _ = request(args.url, ROUTE, host="evil.example.com")
     check(status_host == 403, f"非本地 Host 期望 403，实际 {status_host}")
 
+    # 第二条只读资源：v0.2（M1）项目/运行汇总
+    status_projects, payload_projects = request(args.url, ROUTE_PROJECTS)
+    check(status_projects == 200, f"GET {ROUTE_PROJECTS} 期望 200，实际 {status_projects}")
+    if isinstance(payload_projects, dict):
+        check(payload_projects.get("ok") is True, "项目汇总缺少 ok=true")
+        check(payload_projects.get("readOnly") is True, "项目汇总必须声明 readOnly=true")
+        check(isinstance(payload_projects.get("projects"), list), "项目汇总缺少 projects 列表")
+        check(payload_projects.get("projectCount") == len(payload_projects.get("projects") or []),
+              "projectCount 与列表长度不一致")
+        for project in payload_projects.get("projects") or []:
+            check(isinstance(project.get("project_id"), str), "项目缺少 project_id")
+            for run in project.get("runs") or []:
+                check("verified" in run and "fold_mean" in run, f"{run.get('run_id')} 缺少复算或指标字段")
+            for protocol in project.get("protocols") or []:
+                check(protocol.get("protocol_id") is not None, "协议条目缺少 protocol_id（榜单文件可能被误当成协议）")
+    status_query, _ = request(args.url, ROUTE_PROJECTS + "?x=1")
+    check(status_query == 400, f"项目汇总非法参数期望 400，实际 {status_query}")
+    status_projects_host, _ = request(args.url, ROUTE_PROJECTS, host="evil.example.com")
+    check(status_projects_host == 403, f"项目汇总非本地 Host 期望 403，实际 {status_projects_host}")
+
     print(f"宿主 {args.url}{ROUTE}")
     for item in cases:
         if isinstance(item, dict):
@@ -120,6 +141,10 @@ def main() -> int:
             print(f"  {item['file']:<24} rounds={item['rounds']:<3} events={item['events_count']:<4} "
                   f"best={best.get('key')}={best.get('value')}")
     print(f"  单品案例={status_case} 未知案例={status_unknown} 非法参数={status_param} 非法 Host={status_host}")
+    if isinstance(payload_projects, dict):
+        print(f"  {ROUTE_PROJECTS}: 项目 {payload_projects.get('projectCount')} 个，"
+              f"根目录 {payload_projects.get('projectsRoot')}（存在={payload_projects.get('exists')}）；"
+              f"查询参数={status_query} 非法 Host={status_projects_host}")
     if failures:
         print("宿主核实未通过：")
         for item in failures:

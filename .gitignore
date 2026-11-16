@@ -30,3 +30,6 @@ Thumbs.db
 .workbench-backups/
 .workbench-audit.jsonl
 .workbench.lock
+
+# v0.2 工作台项目（用户数据与运行产物，不入库）
+projects/

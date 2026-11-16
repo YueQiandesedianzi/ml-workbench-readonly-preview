@@ -249,7 +249,7 @@ python workbench_contract.py record-decision \
 | 六原型隔离重跑 | `python tests/test_release.py -v --run-prototypes` | 逐案核对事件数 / 轮次 / 指标，并校验原始 JSONL 哈希不变 |
 | 写回回归 | `python -m unittest tests.test_writeback -v` | 校验规则、幂等、锁、审计、备份与回滚；确认服务端无写回入口 |
 | v0.2 核心（M1） | `python -m unittest tests.test_workbench_m1 tests.test_workbench_metrics -v` | 真实训练、折内预处理、产物完整性、有效候选过滤、独立复算、模型包新进程预测、报告数字可追溯 |
-| DSH 宿主侧（只读插件） | `python scripts/_check_dsh_host.py --require` | 插件已加载、六案例 192 事件、参数白名单 400、未知案例 503、非法 Host 403 |
+| DSH 宿主侧（只读插件） | `python scripts/_check_dsh_host.py --require` | 插件已加载、六案例 192 事件、M1 项目汇总只读路由、参数白名单 400、非法 Host 403 |
 | 图表布局与重叠 | `python scripts/_gen_architecture.py --check`、`python scripts/_check_overlap.py` | 架构图坐标级校验；其余 8 张 matplotlib 图的文本碰撞与越界 |
 | 界面自检与截图 | `node scripts/_check_ui.mjs --url http://127.0.0.1:8766 --require-gate --shots` | 案例视图（桌面/移动）与门禁视图的功能断言、DOM 重叠审计、截图复现 |
 | 发布完整性预检 | `python frontend/server.py --dump` | 缺快照时非零退出，不把缺失伪装成健康空案例 |
