@@ -335,7 +335,7 @@ ml-workbench-readonly-preview/
 
 Token 赞助：本项目获得**玻尔（Bohrium）**赞助的 Token 支持，谨致谢意。
 
-公开仓库：YueQiandesedianzi/-cholar-Lineage-Studio。
+公开仓库：[YueQiandesedianzi/ml-workbench-readonly-preview](https://github.com/YueQiandesedianzi/ml-workbench-readonly-preview)。
 
 > 该致谢仅说明资源支持，不代表玻尔对本项目内容、结论或发布的背书；文中数据为合成数据或 scikit-learn 自带公开数据，与玻尔无关。
 
