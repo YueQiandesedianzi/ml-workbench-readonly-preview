@@ -31,13 +31,17 @@ python -m unittest discover -s tests -v
 只有重跑六个原型额外需要 NumPy 与 scikit-learn（见 [`requirements.txt`](requirements.txt)）。
 Windows 可直接运行 `frontend/start_server.bat`，其他平台把 `python` 换成 `python3`。
 
+页面支持 URL 深链：`http://127.0.0.1:8000/#case=<事件文件名>` 直达指定案例（如 `#case=events_credit.jsonl`），
+`#project` 直达门禁视图（需服务以 `--project` 启动）；刷新、前进/后退与分享链接都会保留当前视图。
+顶栏「使用指南」弹窗说明三档阅读顺序（趋势 → 轮次 → 事件账本）与“已复算”等术语的边界。
+
 ---
 
 ## 这是什么，不是什么
 
 | 已实现 | 说明 |
 | --- | --- |
-| 六份策展 JSONL 快照 | 案例切换、轮次展开、指标趋势、事件过滤，共 192 条事件 / 17 轮 |
+| 六份策展 JSONL 快照 | 案例切换、轮次展开、指标趋势、事件过滤，共 192 条事件 / 17 轮；URL 深链分享当前视图 |
 | 标准库只读 Web 服务 | `ThreadingHTTPServer` + 原生 HTML/CSS/JS，无构建步骤 |
 | 六个离线原型 | 可在隔离临时目录中重跑并核对事件数、轮次与指标 |
 | MMS 真实项目门禁视图 | 只读呈现 R0–R11 门禁位置、blockers、工件哈希与快照自带校验输出 |
@@ -50,6 +54,7 @@ Windows 可直接运行 `frontend/start_server.bat`，其他平台把 `python` �
 | 在线训练、远端 Agent 执行 | 原型只能在本机隔离副本中重跑 |
 | 多用户、权限系统、公网部署 | 服务仅监听 `127.0.0.1`，不是产品级部署方案 |
 | 门禁“通过/不通过”裁决 | 门禁位置由 `current_gate` 推断，界面显式标注“不等于已验收”；写回只记录人类决定 |
+| 任意指标的方向判断 | “越高越好”白名单见 `frontend/app.js` 的 `HIGHER_IS_BETTER`（AUC/F1/Accuracy 等）；未收录指标的中位数红绿会显示为中性并标注「方向未知」 |
 | Super-Agent 编排、知识检索、自动报告 | 属目标设计，不是当前实现清单（下图琥珀色区域） |
 
 <details>

@@ -119,9 +119,11 @@ class PreviewTests(unittest.TestCase):
         self.assertGreaterEqual(checked, 4)
 
     def test_dump_reports_all_cases(self) -> None:
+        env = dict(os.environ, PYTHONIOENCODING="utf-8")
         proc = subprocess.run(
             [sys.executable, "-B", str(ROOT / "frontend" / "server.py"), "--dump"],
-            cwd=ROOT, capture_output=True, text=True, encoding="utf-8", timeout=30,
+            cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace",
+            env=env, timeout=30,
         )
         self.assertEqual(proc.returncode, 0, proc.stderr)
         for count, rounds in CASES.values():
@@ -153,6 +155,50 @@ class PreviewTests(unittest.TestCase):
             self.assertEqual(proc.returncode, 0, proc.stderr)
             check = subprocess.run([node, "--check", str(ROOT / "frontend" / "app.js")], capture_output=True, text=True, timeout=30)
             self.assertEqual(check.returncode, 0, check.stderr)
+
+    def test_hash_deeplink_contract(self) -> None:
+        """URL hash 深链：#case=<file> 载入对应案例，#project 进入门禁视图；非法值归一。"""
+        javascript = (ROOT / "frontend" / "app.js").read_text(encoding="utf-8")
+        for token in ("function parseHash", "function writeHash", 'raw === "project"',
+                      '"case="', 'addEventListener("hashchange"', 'addEventListener("popstate"',
+                      "history.pushState", "looksLikeCaseAnchor"):
+            self.assertIn(token, javascript, f"missing deeplink piece: {token}")
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node unavailable for the parseHash unit probe")
+        start = javascript.index("function caseHash(file)")
+        end = javascript.index("async function applyHashTarget", start)
+        helper = javascript[start:end]
+        script = (
+            helper
+            + "\nconst allCases = [{ file: 'events_credit.jsonl' }, { file: 'events_meta.jsonl' }];"
+            + "\nlet viewMode = 'case'; let currentCase = null;"
+            + "\nfunction expect(actual, expected, label) {"
+            + "\n  const a = JSON.stringify(actual), b = JSON.stringify(expected);"
+            + "\n  if (a !== b) throw new Error(label + ': got ' + a + ', want ' + b); }"
+            + "\nlocation = { hash: '#case=' + encodeURIComponent('events_meta.jsonl') };"
+            + "\nexpect(parseHash(), { view: 'case', file: 'events_meta.jsonl' }, 'valid case');"
+            + "\nlocation = { hash: '#project' };"
+            + "\nexpect(parseHash(), { view: 'project' }, 'project');"
+            + "\nlocation = { hash: '#projects' };"
+            + "\nexpect(parseHash(), null, 'project-like must be exact');"
+            + "\nlocation = { hash: '#case=bogus.jsonl' };"
+            + "\nexpect(parseHash(), null, 'unknown file');"
+            + "\nexpect(looksLikeCaseAnchor(), true, 'unknown-but-shaped');"
+            + "\nlocation = { hash: '#garbage' };"
+            + "\nexpect(parseHash(), null, 'unrecognized');"
+            + "\nexpect(looksLikeCaseAnchor(), false, 'garbage is not case');"
+            + "\nlocation = { hash: '' };"
+            + "\nexpect(parseHash(), null, 'empty');"
+            + "\nexpect(normalizeAnchor(), '#case=events_credit.jsonl', 'defaults to first case');"
+            + "\ncurrentCase = 'events_meta.jsonl';"
+            + "\nexpect(normalizeAnchor(), '#case=events_meta.jsonl', 'follows current case');"
+            + "\nviewMode = 'project';"
+            + "\nexpect(normalizeAnchor(), '#project', 'follows project view');"
+            + "\nconsole.log('parseHash probes ok');\n"
+        )
+        proc = subprocess.run([node, "-e", script], capture_output=True, text=True, encoding="utf-8", timeout=30)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
 
     @unittest.skipUnless(RUN_PROTOTYPES, "pass --run-prototypes for real isolated ML runs")
     def test_real_prototypes_in_temporary_directory(self) -> None:
