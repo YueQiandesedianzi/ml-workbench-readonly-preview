@@ -23,6 +23,14 @@ const TYPE_META = {
   "round.closed": { label: "轮次已归档", group: "round" },
 };
 
+/* 指标方向：六个策展案例的数值指标全部越高越好。未收录的指标按「方向未知」中性呈现，
+   不再默认绿色——避免把 loss 类指标的上升误报为提升。 */
+const HIGHER_IS_BETTER = new Set(["roc_auc", "pr_auc", "val_auc", "accuracy", "f1", "recall", "precision"]);
+
+function metricDirection(key) {
+  return HIGHER_IS_BETTER.has(key) ? "up" : "unknown";
+}
+
 function esc(value) {
   return String(value ?? "").replace(/[&<>"']/g, (char) => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
@@ -95,11 +103,20 @@ function toast(message, isError = false) {
   el._timer = setTimeout(() => { el.className = "toast"; }, 4200);
 }
 
-async function fetchJSON(url) {
-  const response = await fetch(url);
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.error || "HTTP " + response.status);
-  return data;
+async function fetchJSON(url, timeoutMs = 15000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetch(url, { signal: controller.signal });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || "HTTP " + response.status);
+    return data;
+  } catch (error) {
+    if (error && error.name === "AbortError") throw new Error("请求超时（" + Math.round(timeoutMs / 1000) + " 秒），请确认本地服务仍在运行");
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 function renderStats(data) {
@@ -110,11 +127,13 @@ function renderStats(data) {
   const last = values.at(-1) ?? null;
   const change = first !== null && last !== null ? last - first : null;
   const best = values.length ? Math.max(...values) : null;
+  const direction = metricDirection(key);
+  const deltaTone = change === null || direction === "unknown" ? "" : (change < 0 ? "loss" : "gain");
   const problems = data.rounds.filter((round) => ["problem", "anomaly"].includes(round.finding?.type)).length;
   const stats = [
-    { label: metricLabel(key), value: fmt(best), sub: "全部候选实验中的最高值", mark: "BEST SCORE", primary: true },
+    { label: metricLabel(key), value: fmt(best), sub: direction === "unknown" ? "该指标方向未知，最高值仅供参考" : "全部候选实验中的最高值", mark: "BEST SCORE", primary: true },
     { label: "探索轮次", value: String(data.rounds.length).padStart(2, "0"), sub: runs.length + " 组实验 · " + data.events_count + " 条事件", mark: "ROUNDS" },
-    { label: "首轮至末轮", value: change === null ? "—" : signed(change), sub: first === null ? "暂无可比较指标" : "起点 " + fmt(first) + " → 末轮 " + fmt(last), mark: "DELTA", tone: change !== null && change < 0 ? "loss" : "gain" },
+    { label: "首轮至末轮", value: change === null ? "—" : signed(change), sub: (first === null ? "暂无可比较指标" : "起点 " + fmt(first) + " → 末轮 " + fmt(last)) + (direction === "unknown" && change !== null ? " · 方向未知" : ""), mark: "DELTA", tone: deltaTone },
     { label: "异常与负结果", value: String(problems).padStart(2, "0"), sub: problems ? "已记录，保留真实探索轨迹" : "本案例未标记问题", mark: "FINDINGS", tone: problems ? "loss" : "" },
   ];
   $("#stats").innerHTML = stats.map((stat) => `<article class="stat ${stat.primary ? "stat-primary" : ""} ${stat.tone ? "stat-" + stat.tone : ""}">
@@ -179,13 +198,15 @@ function renderTrend(data) {
   const first = points[0].value;
   const last = points.at(-1).value;
   const delta = last - first;
+  const trendDirection = metricDirection(metricKey);
+  const deltaClass = trendDirection === "unknown" ? "" : (delta >= 0 ? "positive" : "negative");
   box.innerHTML = `<div class="chart-scroll"><svg class="trend-svg" viewBox="0 0 ${width} ${height}" role="img" aria-label="${esc(metricLabel(metricKey))}：${points.map((point) => "第" + point.no + "轮" + fmt(point.value)).join("，")}">
     ${grid}<path d="${areaPath}" fill="rgb(23 122 115 / 5%)"/><polyline class="chart-line" points="${linePoints}"/>${labels}
   </svg></div>
   <div class="trend-foot">
     <div class="trend-stat"><span>首轮基线</span><strong>${fmt(first)}</strong></div>
     <div class="trend-stat"><span>最佳结果 · 第 ${bestPoint.no} 轮</span><strong>${fmt(maxValue)}</strong></div>
-    <div class="trend-stat"><span>末轮较首轮</span><strong class="${delta >= 0 ? "positive" : "negative"}">${signed(delta)}</strong></div>
+    <div class="trend-stat"><span>末轮较首轮${trendDirection === "unknown" ? "（方向未知）" : ""}</span><strong class="${deltaClass}">${signed(delta)}</strong></div>
   </div>
   <p class="chart-caption">纵轴按当前数据范围缩放，不从零开始。异常轮次也保留在轨迹中，不代表可直接用于生产。</p>`;
 }
@@ -329,6 +350,7 @@ function setView(mode) {
   document.querySelectorAll(".case-surface").forEach((element) => {
     element.classList.toggle("hidden", inProject);
   });
+  document.querySelector(".mobile-casebar")?.classList.toggle("hidden", inProject);
   $("#projectEntry").classList.toggle("active", inProject);
   const preview = $("#artifactPreview");
   if (!inProject && preview) preview.classList.add("hidden");
@@ -434,11 +456,21 @@ function renderProject(data) {
 
 async function loadProject() {
   setView("project");
+  const version = ++projectLoadVersion;
+  if (location.hash !== "#project") writeHash("#project");
   try {
     const data = await fetchJSON("/api/project");
-    if (!data.configured || !(data.projects || []).length) {
+    if (version !== projectLoadVersion) return;
+    // P3：跳过 configured:false 的元素，优先渲染第一个可用项目
+    const usable = (data.projects || []).filter((item) => item && item.configured !== false);
+    if (!data.configured || !usable.length) {
       $("#gateSubtitle").textContent = data.message || "未配置 MMS 项目目录。";
-      $("#gateMeta").innerHTML = '<div class="empty">启动服务时使用 --project <MMS 项目目录> 即可查看门禁状态。</div>';
+      document.title = "未配置 MMS 项目 · 门禁视图";
+      $("#gateMeta").innerHTML = '<div class="empty">启动服务时使用 --project &lt;MMS 项目目录&gt; 即可查看门禁状态。<button type="button" class="mini-btn gate-back-hint">← 返回案例档案</button></div>';
+      document.querySelectorAll(".gate-back-hint").forEach((button) => button.addEventListener("click", () => {
+        const target = currentCase || (allCases[0] || {}).file;
+        if (target) loadCase(target, { force: true });
+      }));
       $("#gateBoard").innerHTML = "";
       $("#gateBlockers").innerHTML = "";
       $("#gateValidators").innerHTML = "";
@@ -446,10 +478,13 @@ async function loadProject() {
       $("#gateDecisions").innerHTML = "";
       return;
     }
-    renderProject(data.projects[0]);
+    renderProject(usable[0]);
+    focusMainHeading();
   } catch (error) {
+    if (version !== projectLoadVersion) return;
     toast("门禁数据载入失败：" + error.message, true);
     $("#gateSubtitle").textContent = "门禁数据载入失败。";
+    document.title = "门禁载入失败 · ML Research Log";
   }
 }
 
@@ -479,23 +514,97 @@ function syncCaseNavigation() {
   $("#caseIndex").textContent = String(Math.max(0, index) + 1).padStart(2, "0");
 }
 
+/* ---- URL hash 深链：#case=<file> / #project，可分享、刷新与前进后退保留视图 ---- */
+let lastWrittenHash = "";
+let projectLoadVersion = 0;
+
+/** 用 pushState 写锚点：不产生 hashchange，前进/后退由 popstate 驱动。 */
+function writeHash(hash) {
+  if (!hash || location.hash === hash) return;
+  lastWrittenHash = hash;
+  history.pushState({ anchor: hash }, "", hash);
+}
+
+function caseHash(file) {
+  return "#case=" + encodeURIComponent(file);
+}
+
+/** 解析当前 hash → {view:'case'|'project', file?}；无法识别返回 null。 */
+function parseHash() {
+  const raw = location.hash.replace(/^#/, "");
+  if (raw === "project") return { view: "project" };
+  if (raw.startsWith("case=")) {
+    let file = "";
+    try { file = decodeURIComponent(raw.slice("case=".length)); } catch { return null; }
+    if (allCases.some((item) => item.file === file)) return { view: "case", file };
+  }
+  return null;
+}
+
+/** 手打地址的预检：语法合法但案例名未知（init 前 allCases 尚未载入时使用）。 */
+function looksLikeCaseAnchor() {
+  const raw = location.hash.replace(/^#/, "");
+  return raw.startsWith("case=") && raw.length > 5;
+}
+
+/** 当前应处于的合法 hash（用于把非法/空白 hash 归一）。 */
+function normalizeAnchor() {
+  if (viewMode === "project") return "#project";
+  const file = currentCase || (allCases[0] || {}).file;
+  return file ? caseHash(file) : "";
+}
+
+async function applyHashTarget(target) {
+  if (target.view === "project") loadProject();
+  else await loadCase(target.file, { force: currentCase !== target.file || viewMode !== "case" });
+}
+
+async function handleNavigation() {
+  // 前进/后退或手动改地址栏触发的 hashchange：统一按目标导航
+  const target = parseHash();
+  if (!target) {
+    if (location.hash !== "" && location.hash !== "#") {
+      toast("地址无法识别：" + location.hash + "，已回到当前内容", true);
+    }
+    const anchor = normalizeAnchor();
+    if (anchor && anchor !== location.hash) {
+      history.replaceState({ anchor }, "", anchor);
+      return handleNavigation();
+    }
+    return;
+  }
+  await applyHashTarget(target);
+}
+
+window.addEventListener("hashchange", () => {
+  if (location.hash === lastWrittenHash) return; // pushState 写入的锚点无需回退重放
+  handleNavigation();
+});
+window.addEventListener("popstate", handleNavigation);
+
 function showSkeleton() {
+  const rounds = $("#rounds");
+  rounds.setAttribute("aria-busy", "true");
+  rounds.innerHTML = '<div class="round skel" style="min-height:100px"></div><div class="round skel" style="min-height:100px"></div>';
   $("#stats").innerHTML = '<div class="stat skel"></div>'.repeat(4);
-  $("#rounds").innerHTML = '<div class="round skel" style="min-height:100px"></div><div class="round skel" style="min-height:100px"></div>';
   $("#events").innerHTML = "";
 }
 
-async function loadCase(file) {
+async function loadCase(file, options = {}) {
+  if (!file) return;
+  if (!options.force && file === currentCase && viewMode === "case") return;
   setView("case");
   const version = ++loadVersion;
   currentCase = file;
   metricKey = null;
   evFilter = "all";
   syncCaseNavigation();
+  if (location.hash !== caseHash(file)) writeHash(caseHash(file));
   showSkeleton();
   try {
     const data = await fetchJSON("/api/case?name=" + encodeURIComponent(file));
     if (version !== loadVersion) return;
+    $("#rounds").removeAttribute("aria-busy");
     caseData = data;
     $("#caseTitle").textContent = data.title;
     $("#caseDesc").textContent = data.desc + " · 从 " + data.events_count + " 条事件重建探索轨迹";
@@ -505,19 +614,31 @@ async function loadCase(file) {
     renderRounds(data);
     renderEvents(data);
     document.title = data.title + " · ML Research Log";
+    $("#rounds").removeAttribute("aria-busy");
+    if (options.focus !== false) focusMainHeading();
   } catch (error) {
     if (version !== loadVersion) return;
+    $("#rounds").removeAttribute("aria-busy");
     toast("案例载入失败：" + error.message, true);
-    $("#rounds").innerHTML = '<div class="empty">案例载入失败，请确认 Python 服务正在运行后重试。</div>';
+    $("#rounds").innerHTML = '<div class="empty">案例载入失败。<button type="button" class="mini-btn retry-case">重试</button></div>';
+    document.querySelectorAll(".retry-case").forEach((button) => button.addEventListener("click", () => loadCase(file, { force: true })));
     $("#events").innerHTML = "";
   }
+}
+
+/** 视图切换后把焦点交给主标题，读屏与键盘用户能感知内容已更新。 */
+function focusMainHeading() {
+  const heading = viewMode === "project" ? $("#gateTitle") : $("#caseTitle");
+  if (!heading) return;
+  try { heading.focus({ preventScroll: true }); } catch { heading.focus(); }
 }
 
 async function init() {
   try {
     const project = await fetchJSON("/api/project").catch(() => null);
-    if (project && project.configured && (project.projects || []).length) {
-      projectData = project.projects[0];
+    const usableProjects = ((project && project.projects) || []).filter((item) => item && item.configured !== false);
+    if (project && project.configured && usableProjects.length) {
+      projectData = usableProjects[0];
       $("#projectNav").classList.remove("hidden");
       $("#projectName").textContent = projectData.manifest?.project_id || projectData.project || "MMS 项目";
       $("#projectGate").textContent = "门禁 " + (projectData.manifest?.current_gate || "—") + " · " + ((projectData.artifacts || []).filter((item) => item.exists).length) + " 个工件";
@@ -531,7 +652,25 @@ async function init() {
     </button>`).join("");
     $("#mobileCaseSelect").innerHTML = allCases.map((item, index) => `<option value="${esc(item.file)}">${String(index + 1).padStart(2, "0")} · ${esc(item.title)}</option>`).join("");
     syncCaseNavigation();
-    if (allCases.length) await loadCase((allCases.find((item) => item.file === "events_credit.jsonl") || allCases[0]).file);
+    const target = parseHash();
+    if (target && target.view === "project") {
+      await loadProject();
+      return;
+    }
+    let fallbackFile = null;
+    if (target && target.file) {
+      fallbackFile = target.file;                      // hash 命中已知案例
+    } else if (looksLikeCaseAnchor()) {
+      fallbackFile = "events_credit.jsonl";            // 未知/损坏的 case= ：落回默认档案
+      toast("地址中的案例不存在：" + location.hash + "，已打开默认档案", true);
+    } else {
+      fallbackFile = "events_credit.jsonl";            // 无 hash 或无法识别：默认档案
+    }
+    const chosen = allCases.find((item) => item.file === fallbackFile) || allCases[0];
+    if (chosen) {
+      await loadCase(chosen.file, { force: true });
+      writeHash(caseHash(chosen.file));                // 把 URL 归一到实际渲染的案例
+    }
   } catch (error) {
     toast("无法载入案例列表：" + error.message, true);
     $("#caseTitle").textContent = "无法连接回放服务";
@@ -542,13 +681,15 @@ async function init() {
 
 $("#caseList").addEventListener("click", (event) => {
   const button = event.target.closest(".case-item");
-  if (button && button.dataset.file !== currentCase) loadCase(button.dataset.file);
+  if (!button) return;
+  // 只写 hash，渲染统一交给 hashchange（单一事实源）；同案例重点击也回案例视图
+  writeHash(caseHash(button.dataset.file));
 });
-$("#mobileCaseSelect").addEventListener("change", (event) => loadCase(event.target.value));
-$("#projectEntry").addEventListener("click", () => loadProject());
+$("#mobileCaseSelect").addEventListener("change", (event) => writeHash(caseHash(event.target.value)));
+$("#projectEntry").addEventListener("click", () => writeHash("#project"));
 $("#backToCases").addEventListener("click", () => {
-  const fallback = (allCases.find((item) => item.file === "events_credit.jsonl") || allCases[0] || {}).file;
-  loadCase(currentCase || fallback);
+  const target = currentCase || (allCases[0] || {}).file;
+  if (target) writeHash(caseHash(target));
 });
 $("#gateArtifacts").addEventListener("click", (event) => {
   const button = event.target.closest(".artifact-view");

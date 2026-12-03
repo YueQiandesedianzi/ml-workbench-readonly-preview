@@ -16,6 +16,14 @@ import sys
 
 from . import core, deliverables, runner
 
+# Windows GBK 控制台下打印中文 JSON 会乱码；统一把标准输出/错误切到 UTF-8。
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, "reconfigure"):
+        try:
+            _stream.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
+
 
 def _print(payload: dict) -> None:
     print(json.dumps(payload, ensure_ascii=False, indent=2))

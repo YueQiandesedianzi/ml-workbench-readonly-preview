@@ -28,6 +28,15 @@ WORKSPACE = FRONTEND.parent
 SESSIONS = FRONTEND / "sessions"
 PROJECTS = []
 
+# 案例标题含中文：在 GBK 等本地代码页的控制台上直接 print 会乱码或抛错，
+# 统一把标准输出切换为 UTF-8（可重定向），旧接口不可用时静默跳过。
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, "reconfigure"):
+        try:
+            _stream.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
+
 
 def _load_mms():
     """按路径加载只读门禁适配层，避免依赖 sys.path。"""

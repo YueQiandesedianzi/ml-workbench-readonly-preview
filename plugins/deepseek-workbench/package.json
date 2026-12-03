@@ -16,6 +16,7 @@
     "m1_projects.py",
     "cordis.patch.yml",
     "locale/*.json",
+    "docs",
     "icon.svg",
     "README.md"
   ],

@@ -1,6 +1,7 @@
 {
   "meta": {
     "title": "机器学习工作台回放",
-    "description": "在 Harness 中浏览六个策展事件的只读回放，不调用模型、不训练、不修改事件日志。"
+    "description": "在 Harness 中浏览六个策展事件的只读回放，不调用模型、不训练、不修改事件日志。Host-only：注册只读路由 /_dsh/ml-workbench/cases（可选 ?case=<事件文件>）与 /_dsh/ml-workbench/projects，经本机 Web 服务提供，带同源校验、15 秒超时与输出上限；本包不含 Client 页面。",
+    "detail": "docs/DETAIL.md"
   }
 }

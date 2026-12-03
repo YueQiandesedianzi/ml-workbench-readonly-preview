@@ -1,6 +1,7 @@
 {
   "meta": {
     "title": "ML workbench replay",
-    "description": "Browse six curated event replays in Harness without model calls, training, or changes to the event logs."
+    "description": "Browse six curated event replays in Harness without model calls, training, or changes to the event logs. Host-only: it registers read-only routes /_dsh/ml-workbench/cases (optional ?case=<events file>) and /_dsh/ml-workbench/projects, served over the local web server with same-origin checks, a 15 s timeout and size limits; no Client page is included.",
+    "detail": "docs/DETAIL.md"
   }
 }

@@ -44,7 +44,7 @@
     <header class="topbar case-surface">
       <div class="case-heading">
         <div class="eyebrow">EXPLORATION LOG <span class="eyebrow-separator">/</span> CASE <span id="caseIndex">01</span></div>
-        <h1 id="caseTitle">正在载入研究档案…</h1>
+        <h1 id="caseTitle" tabindex="-1">正在载入研究档案…</h1>
         <p id="caseDesc" class="case-desc">从事件日志重建方案、实验、结论与决策。</p>
       </div>
       <div class="topbar-actions">
@@ -77,7 +77,7 @@
           </div>
           <button id="toggleRounds" class="mini-btn" type="button">全部展开</button>
         </div>
-        <div id="rounds" class="rounds"></div>
+        <div id="rounds" class="rounds" role="status"></div>
       </section>
 
       <aside class="panel events-panel" aria-labelledby="eventsTitle">
@@ -96,7 +96,7 @@
     <section id="gateView" class="gate-view hidden" aria-labelledby="gateTitle">
       <header class="gate-head">
         <div class="eyebrow">MATERIALS MODELING SKILLS <span class="eyebrow-separator">/</span> READ ONLY</div>
-        <h1 id="gateTitle">项目门禁</h1>
+        <h1 id="gateTitle" tabindex="-1">项目门禁</h1>
         <p id="gateSubtitle" class="case-desc">正在读取 research_manifest.json…</p>
         <div class="gate-warning" role="note"><span aria-hidden="true">i</span><p id="gateWarningText">门禁位置由 research_manifest.current_gate 推断，不等于已验收；验收结论以工件与校验输出为准。</p></div>
         <button type="button" id="backToCases" class="mini-btn">← 返回案例档案</button>
