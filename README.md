@@ -333,7 +333,9 @@ ml-workbench-readonly-preview/
 
 ## 致谢
 
-感谢**玻尔（Bohrium）**提供的 token 支持，使本项目的原型重跑、指标核对与文档验证得以完成。
+Token 赞助：本项目获得**玻尔（Bohrium）**赞助的 Token 支持，谨致谢意。
+
+公开仓库：YueQiandesedianzi/-cholar-Lineage-Studio。
 
 > 该致谢仅说明资源支持，不代表玻尔对本项目内容、结论或发布的背书；文中数据为合成数据或 scikit-learn 自带公开数据，与玻尔无关。
 
@@ -345,3 +347,5 @@ ml-workbench-readonly-preview/
 - 界面预览截图由浏览器冒烟脚本自动生成，展示合成数据案例，不含真实个人信息；重新生成时不得替换为真实用户数据。
 - `integrations/materials-modeling-skills/` 是上游 v0.2 的只读快照（MIT，上游版权人未署名），保留 `MANIFEST.json` 供逐文件校验；本仓库不主张其版权。
 - 本仓库以 MIT 许可证发布，版权人为 `YueQiandesedianzi`（见 [`LICENSE`](LICENSE)）；`integrations/materials-modeling-skills/` 的版权归上游作者所有。
+
+许可：MIT，见 LICENSE。
