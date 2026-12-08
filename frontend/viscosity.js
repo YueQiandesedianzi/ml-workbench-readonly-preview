@@ -52,6 +52,11 @@ function prettyRound(run) {
   return `第 ${run.index + 1} 轮`;
 }
 
+function runLabel(run) {
+  if (typeof run.label !== "string") return "";
+  return run.label.replace(/^第\s*\d+\s*轮\s*[·：:–-]?\s*/, "");
+}
+
 function runMarker(run) {
   const marker = element("span", symbols[run.index % symbols.length]);
   marker.className = "series";
@@ -65,7 +70,7 @@ function parentOf(run) {
 }
 
 function modelName(run) {
-  return families[run.family] || run.label || run.family || "见运行记录";
+  return families[run.family] || runLabel(run) || run.family || "见运行记录";
 }
 
 function parameterText(params) {
@@ -84,7 +89,7 @@ function phaseValues(run, phase) {
   const { dataset, protocol, comparison_role: scope } = comparison;
   switch (phase) {
     case "plan":
-      return [run.plan || run.hypothesis || run.label || modelName(run), run.parent_round_id ? "沿用父轮验证协议" : "基线"];
+      return [formatValue(run.plan || run.hypothesis || run.changes?.["算法"] || modelName(run)), run.parent_round_id ? "沿用父轮验证协议" : "基线"];
     case "dataset":
       return [`${formatValue(dataset.rows)} 行 · ${formatValue(dataset.groups)} 组`, describeProtocol(protocol)];
     case "preprocessing":
@@ -118,7 +123,7 @@ function drawWorkflow(selected) {
     column.scope = "col";
     const parent = parentOf(run);
     column.append(runMarker(run), element("strong", prettyRound(run)));
-    column.append(element("small", run.label || modelName(run)));
+    column.append(element("small", runLabel(run) || modelName(run)));
     column.append(element("small", parent ? `来自${prettyRound(parent)}` : run.parent_round_id || "基线"));
     header.append(column);
   }
@@ -331,15 +336,18 @@ function renderEvidence() {
   const scope = Object.entries(protocol.roles || {}).map(([key, value]) => `${roleLabel(key)} ${formatValue(value)}`).join(" · ");
   byId("project-record").replaceChildren(
     textEntry("项目 ID", formatValue(project.id), true),
+    textEntry("目标列", formatValue(dataset.target), true),
     textEntry("数据 SHA-256", formatValue(dataset.sha256), true),
     textEntry("冻结协议 ID", formatValue(protocol.id), true),
     textEntry("切分策略", describeProtocol(protocol)),
+    textEntry("分组列", formatValue(dataset.group_column), true),
+    textEntry("切分种子", formatValue(protocol.seed)),
     textEntry("角色样本数", scope || "—"),
     textEntry("对比样本范围", roleLabel(comparison.comparison_role)),
   );
   const runRecords = runs.map((run) => {
     const section = element("details");
-    const summary = element("summary", `${prettyRound(run)} · ${run.label || modelName(run)}`);
+    const summary = element("summary", `${prettyRound(run)} · ${runLabel(run) || modelName(run)}`);
     const entries = element("dl");
     entries.className = "records";
     entries.append(
@@ -398,7 +406,7 @@ function renderProject(payload) {
   byId("dataset-summary").replaceChildren(
     textEntry("样本数", formatValue(dataset.rows)),
     textEntry("分组数", formatValue(dataset.groups)),
-    textEntry("预测目标", [dataset.target, dataset.unit].filter(Boolean).join(" · ") || "黏度"),
+    textEntry("预测目标", dataset.unit ? `黏度（${dataset.unit}）` : "黏度"),
     textEntry("冻结验证", describeProtocol(protocol)),
   );
   byId("round-choices").append(...runs.map((run) => {
