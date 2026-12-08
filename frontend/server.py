@@ -34,6 +34,7 @@ WORKBENCH_PROJECT: Path | None = None
 COMPARISON_FILE = "comparison.json"
 REPRODUCTION_FILE = "pu-viscosity-repro.zip"
 REPRODUCTION_MODULE = "workbench/algorithms/random_forest.py"
+REPRODUCTION_MODULES = {REPRODUCTION_MODULE, "workbench/algorithms/random_forest_log.py"}
 WORKBENCH_ROUTES = {
     "/api/workbench/comparison": "comparison",
     f"/api/workbench/{REPRODUCTION_FILE}": "archive",
@@ -342,26 +343,35 @@ def _workbench_comparison(root: Path) -> dict:
     return document
 
 
-def _workbench_module_source(comparison: dict, archive_bytes: bytes) -> dict:
-    member = f"source/{REPRODUCTION_MODULE}"
-    hashes = set()
+def _workbench_module_source(comparison: dict, archive_bytes: bytes, round_id: str | None = None) -> dict:
+    records = set()
     for run in comparison["runs"]:
+        if round_id is not None and run.get("round_id") != round_id:
+            continue
         algorithm = run.get("algorithm")
-        if isinstance(algorithm, dict) and algorithm.get("path") in (REPRODUCTION_MODULE, member):
-            checksum = algorithm.get("sha256")
-            if isinstance(checksum, str):
-                hashes.add(checksum.lower())
-    if not hashes:
-        raise FileNotFoundError(member)
+        if not isinstance(algorithm, dict) or not isinstance(algorithm.get("path"), str):
+            continue
+        path = algorithm["path"].removeprefix("source/")
+        if path not in REPRODUCTION_MODULES or (round_id is None and path != REPRODUCTION_MODULE):
+            continue
+        checksum = algorithm.get("sha256")
+        if isinstance(checksum, str):
+            records.add((path, checksum.lower()))
+    if not records:
+        raise FileNotFoundError(round_id or REPRODUCTION_MODULE)
+    if len(records) != 1:
+        raise ValueError("ambiguous module registration")
+    module, registered_checksum = records.pop()
+    member = f"source/{module}"
     with ZipFile(BytesIO(archive_bytes)) as archive:
         entries = [entry for entry in archive.infolist() if entry.filename == member]
         if len(entries) != 1 or entries[0].file_size > 256 * 1024:
             raise ValueError("invalid module entry")
         source = archive.read(entries[0])
     checksum = hashlib.sha256(source).hexdigest()
-    if checksum not in hashes:
+    if checksum != registered_checksum:
         raise ValueError("mismatched module checksum")
-    return {"path": REPRODUCTION_MODULE, "sha256": checksum, "source": source.decode("utf-8")}
+    return {"path": module, "sha256": checksum, "source": source.decode("utf-8")}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -392,9 +402,19 @@ class Handler(BaseHTTPRequestHandler):
             ctype = "application/javascript; charset=utf-8" if path.endswith(".js") else "text/css; charset=utf-8"
             return self._send(200, (FRONTEND / path.lstrip("/")).read_bytes(), ctype)
         if path in WORKBENCH_ROUTES:
-            if parsed.query or parsed.params:
+            artifact = WORKBENCH_ROUTES[path]
+            if parsed.params or (parsed.query and artifact != "source"):
                 return self._send(404, b'{"error":"not found"}')
-            return self._send_workbench_project(artifact=WORKBENCH_ROUTES[path])
+            round_id = None
+            if parsed.query:
+                try:
+                    query = parse_qs(parsed.query, keep_blank_values=True, strict_parsing=True, max_num_fields=1)
+                except ValueError:
+                    return self._send(404, b'{"error":"not found"}')
+                round_id = query.get("round_id", [""])[0]
+                if not round_id or len(round_id) > 80:
+                    return self._send(404, b'{"error":"not found"}')
+            return self._send_workbench_project(artifact=artifact, round_id=round_id)
         if path == "/api/cases":
             cases = []
             for m in CASE_META:
@@ -475,7 +495,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(404, b'{"error":"not found"}')
         return self._send(404, b'{"error":"not found"}')
 
-    def _send_workbench_project(self, *, artifact: str) -> None:
+    def _send_workbench_project(self, *, artifact: str, round_id: str | None = None) -> None:
         def respond(code: int, body: dict) -> None:
             return self._send(
                 code, json.dumps(body, ensure_ascii=False).encode("utf-8"),
@@ -529,7 +549,7 @@ class Handler(BaseHTTPRequestHandler):
             return respond(409, {"error": "复现包与登记的 SHA-256 不一致。"})
         if artifact == "source":
             try:
-                return respond(200, _workbench_module_source(comparison, body))
+                return respond(200, _workbench_module_source(comparison, body, round_id))
             except FileNotFoundError:
                 return respond(404, {"error": "本项目未登记可查看的算法源码。"})
             except (BadZipFile, OSError, RuntimeError, ValueError):

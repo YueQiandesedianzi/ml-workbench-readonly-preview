@@ -61,6 +61,7 @@ class ViscosityPreviewTests(TestCase):
             "protocol": {"id": "fixture", "strategy": "group", "folds": 2},
             "runs": [{
                 "id": "fixture",
+                "round_id": "round-2",
                 "algorithm": {"path": server.REPRODUCTION_MODULE, "sha256": sha256(source).hexdigest()},
             }],
             "reproduction": {"filename": archive.name, "sha256": sha256(archive.read_bytes()).hexdigest()},
@@ -108,6 +109,26 @@ class ViscosityPreviewTests(TestCase):
         document["runs"][0]["algorithm"]["sha256"] = "0" * 64
         self.write_comparison(document)
         self.assertEqual(self.request("GET", route)[0], 409)
+
+    def test_algorithm_selection_uses_registered_round_and_archive_member(self):
+        document, archive, original = self.write_fixture()
+        path = "workbench/algorithms/random_forest_log.py"
+        transformed = b"# Synthetic log round fixture.\n"
+        with ZipFile(archive, "a") as package:
+            package.writestr(f"source/{path}", transformed)
+        document["reproduction"]["sha256"] = sha256(archive.read_bytes()).hexdigest()
+        document["runs"].append({
+            "id": "log-fixture", "round_id": "round-3",
+            "algorithm": {"path": path, "sha256": sha256(transformed).hexdigest()},
+        })
+        self.write_comparison(document)
+        route = "/api/workbench/module-source"
+        for suffix, expected in (("", original), ("?round_id=round-2", original), ("?round_id=round-3", transformed)):
+            status, _, body = self.request("GET", route + suffix)
+            self.assertEqual(status, 200)
+            self.assertEqual(json.loads(body)["source"].encode(), expected)
+        for suffix in ("?round_id=", "?round_id=unknown", "?round_id=round-3&round_id=round-2"):
+            self.assertEqual(self.request("GET", route + suffix)[0], 404)
 
     def test_routes_are_local_read_only_and_fixed(self):
         _, archive, _ = self.write_fixture()

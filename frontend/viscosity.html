@@ -4,78 +4,172 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f7f7f2">
-  <title>PU 黏度实验对比 · 机器学习建模工作台</title>
+  <title>PU 预聚体黏度 · 建模工作台</title>
   <link rel="stylesheet" href="/viscosity.css">
   <script defer src="/viscosity.js"></script>
 </head>
 <body>
   <header class="mast">
     <div class="wrap mast-inner">
-      <strong>机器学习建模探索工作台</strong>
+      <div class="brand">机器学习建模探索工作台 <span class="tag">真实数据</span></div>
       <a href="/">案例回放</a>
     </div>
   </header>
   <main class="wrap">
     <header class="project-head">
       <div>
-        <p class="context">材料回归 · 工作台项目</p>
-        <h1 id="project-title">PU 黏度实验对比</h1>
+        <p class="context">材料回归 · 配方分组验证</p>
+        <h1 id="project-title">PU 预聚体黏度预测</h1>
+        <p class="muted">沿用冻结的配方划分，比较各轮算法、目标变换和预测表现。</p>
         <p id="project-provenance" class="muted"></p>
       </div>
       <a id="package-link" class="download" href="/api/workbench/pu-viscosity-repro.zip" hidden>下载复现包</a>
     </header>
-    <section id="load-state" class="panel" aria-label="项目读取状态">
-      <p id="load-message" role="status">正在读取已生成的项目交付物…</p>
+    <div id="load-state" class="panel" aria-label="项目读取状态">
+      <p id="load-message" role="status">正在读取项目交付物…</p>
       <button id="reload" type="button" hidden>重新读取</button>
-    </section>
+    </div>
     <div id="project-content" hidden>
-      <dl class="numbers" id="dataset-summary" aria-label="数据集与划分概要"></dl>
-      <section class="panel" aria-labelledby="workflow-title">
-        <div class="panel-head">
-          <div>
-            <h2 id="workflow-title">建模流程与轮次对照</h2>
-            <p class="muted">固定阶段横向分出各轮记录。浅棕标记相对父轮的积木或参数变更。</p>
+      <nav class="tabs" role="tablist" aria-label="方案视图">
+        <button type="button" id="tab-flow" role="tab" aria-controls="flow" aria-selected="true">流程</button>
+        <button type="button" id="tab-data" role="tab" aria-controls="data" aria-selected="false" tabindex="-1">数据与预处理</button>
+        <button type="button" id="tab-results" role="tab" aria-controls="results" aria-selected="false" tabindex="-1">结果</button>
+        <button type="button" id="tab-replay" role="tab" aria-controls="replay" aria-selected="false" tabindex="-1">复现记录</button>
+      </nav>
+      <section id="flow" class="layout" role="tabpanel" aria-labelledby="tab-flow">
+        <div class="panel analysis-panel">
+          <div class="panel-head">
+            <div><h2>建模流程与轮次对照</h2><p class="muted">沿固定步骤查看各轮。浅棕表示相对父轮有变更。</p></div>
           </div>
-          <fieldset id="round-choices"><legend>显示轮次</legend></fieldset>
+          <fieldset id="flow-round-choices" class="round-choices"><legend>显示轮次</legend></fieldset>
+          <div class="table-view" tabindex="0" role="region" aria-label="流程主干与各轮分支，可横向滚动">
+            <table class="workflow" aria-label="各轮建模流程对照">
+              <thead id="workflow-head"></thead>
+              <tbody id="workflow-body"></tbody>
+            </table>
+          </div>
         </div>
-        <div class="table-view" tabindex="0" role="region" aria-label="建模流程与各轮对照，可横向滚动">
-          <table class="workflow" aria-label="固定流程及各轮记录">
-            <thead id="workflow-head"></thead>
-            <tbody id="workflow-body"></tbody>
-          </table>
-        </div>
+        <aside class="panel inspect" aria-labelledby="inspect-title">
+          <div class="panel-head"><h2 id="inspect-title">预处理</h2><span id="inspect-round" class="tag"></span></div>
+          <p id="inspect-description" class="muted"></p>
+          <div id="inspect-fields" aria-live="polite"></div>
+        </aside>
       </section>
-      <section class="panel results" aria-labelledby="results-title">
-        <div class="panel-head">
-          <div><h2 id="results-title">实测与预测</h2><p id="evaluation-scope" class="muted"></p></div>
+      <section id="data" class="layout chart-layout" role="tabpanel" aria-labelledby="tab-data" hidden>
+        <div class="panel">
+          <div class="panel-head">
+            <div><h2>黏度分布</h2><p class="muted">每个点代表一个实测温度下的黏度。</p></div>
+            <label class="plot-choice">显示尺度 <select id="data-scale"><option value="log">对数轴</option><option value="linear">线性轴</option></select></label>
+          </div>
+          <div class="plot-toolbar">
+            <label class="plot-choice">样本范围 <select id="data-role"></select></label>
+            <label class="plot-choice">配方 <select id="data-group"></select></label>
+          </div>
+          <figure class="chart">
+            <canvas id="data-plot" role="img" aria-labelledby="data-caption">配方实测黏度分布。</canvas>
+            <figcaption id="data-caption" class="muted" aria-live="polite"></figcaption>
+          </figure>
+          <div class="table-view" tabindex="0" role="region" aria-label="按配方的黏度范围">
+            <table class="metrics">
+              <thead><tr><th scope="col">配方</th><th scope="col">点数</th><th scope="col">中位数</th><th scope="col">最小值</th><th scope="col">最大值</th></tr></thead>
+              <tbody id="distribution-rows"></tbody>
+            </table>
+          </div>
         </div>
-        <div class="result-layout">
-          <figure>
-            <canvas id="parity-plot" role="img" aria-labelledby="results-title parity-caption">所选实验轮次的实测值与预测值散点图。</canvas>
+        <aside class="panel" aria-labelledby="data-facts-title">
+          <h2 id="data-facts-title">列角色与预处理</h2>
+          <dl id="dataset-summary" class="records"></dl>
+        </aside>
+      </section>
+      <section id="results" class="layout chart-layout" role="tabpanel" aria-labelledby="tab-results" hidden>
+        <div class="panel">
+          <div class="panel-head">
+            <div><h2 id="results-title">实测与预测</h2><p id="evaluation-scope" class="muted"></p></div>
+            <label class="plot-choice">图型 <select id="result-choice">
+              <option value="parity">实测与预测散点</option>
+              <option value="residual">残差散点</option>
+              <option value="residual-distribution">残差分布</option>
+              <option value="temperature">按配方的实测与预测曲线</option>
+              <option value="temperature-residual">按配方的温度残差</option>
+            </select></label>
+          </div>
+          <div class="plot-toolbar">
+            <label class="plot-choice">验证范围 <select id="result-role"></select></label>
+            <label class="plot-choice">配方 <select id="result-group"></select></label>
+          </div>
+          <fieldset id="round-choices" class="round-choices"><legend>显示轮次</legend></fieldset>
+          <figure class="chart">
+            <canvas id="parity-plot" role="img" aria-labelledby="results-title parity-caption">所选实验轮次的预测图。</canvas>
             <figcaption id="parity-caption" class="muted" aria-live="polite"></figcaption>
           </figure>
-          <section class="metric-panel" aria-labelledby="metrics-title">
-            <h3 id="metrics-title">误差对照</h3>
-            <p id="metric-unit" class="muted"></p>
-            <div class="metric-scroll">
+          <details id="measurement-details" class="comparison" hidden>
+            <summary>逐温度实测与预测值</summary>
+            <div class="metric-scroll" tabindex="0" role="region" aria-label="配方逐温度数值（Pa·s）">
               <table class="metrics">
-                <thead><tr><th scope="col">轮次</th><th scope="col">RMSE</th><th scope="col">MAE</th></tr></thead>
-                <tbody id="metric-rows"></tbody>
+                <thead><tr id="measurement-head"></tr></thead>
+                <tbody id="measurement-rows"></tbody>
               </table>
             </div>
-            <p id="metric-empty" class="muted" hidden>勾选轮次以比较误差。</p>
-          </section>
+          </details>
+          <details class="chart-styles">
+            <summary>图形样式</summary>
+            <div class="chart-style-fields">
+              <label>配色 <select id="chart-palette"><option value="green">绿、棕、蓝</option><option value="blue">蓝、紫、橙</option><option value="ink">深灰、蓝、青</option></select></label>
+              <label>点形 <select id="chart-marker"><option value="series">按系列区分</option><option value="circle">圆形</option><option value="square">方形</option><option value="diamond">菱形</option></select></label>
+              <label>点大小 <select id="chart-point-size"><option value="3">小</option><option value="4" selected>中</option><option value="6">大</option></select></label>
+              <label>横轴名 <input id="chart-x-label" type="text" maxlength="24"></label>
+              <label>纵轴名 <input id="chart-y-label" type="text" maxlength="24"></label>
+            </div>
+            <div class="plot-toolbar">
+              <label><input id="chart-grid" type="checkbox" checked> 显示网格</label>
+              <label><input id="chart-reference" type="checkbox" checked> 显示参考线</label>
+              <button id="chart-style-download" class="action" type="button">下载样式 JSON</button>
+            </div>
+          </details>
+          <details class="comparison" id="comparison-overview" open>
+            <summary>轮次对比总图</summary>
+            <p class="muted">随上方所选轮次与验证范围切换。误差按该范围内全部配方汇总。</p>
+            <figure class="chart">
+              <canvas id="comparison-plot" role="img" aria-labelledby="comparison-caption">所选轮次的 RMSE 和 MAE。</canvas>
+              <figcaption id="comparison-caption" class="muted" aria-live="polite"></figcaption>
+            </figure>
+          </details>
         </div>
+        <aside class="panel metric-panel" aria-labelledby="metrics-title">
+          <h2 id="metrics-title">本次对照</h2>
+          <p id="metric-unit" class="muted"></p>
+          <div class="metric-scroll">
+            <table class="metrics">
+              <thead><tr><th scope="col">轮次</th><th scope="col">RMSE</th><th scope="col">MAE</th><th scope="col" title="绝对误差中位数">MedAE</th><th scope="col">R²</th></tr></thead>
+              <tbody id="metric-rows"></tbody>
+            </table>
+          </div>
+          <p id="metric-empty" class="muted" hidden>勾选轮次以比较误差。</p>
+          <section class="diagnosis" aria-labelledby="diagnosis-title">
+            <h3 id="diagnosis-title">按配方定位误差</h3>
+            <label class="plot-choice">排序轮次 <select id="diagnosis-round"></select></label>
+            <p id="group-summary" class="muted" aria-live="polite"></p>
+            <dl id="group-record" class="records"></dl>
+            <div class="metric-scroll">
+              <table class="metrics group-metrics">
+                <thead><tr><th scope="col">配方</th><th scope="col">RMSE</th><th scope="col">平方误差占比</th></tr></thead>
+                <tbody id="group-rows"></tbody>
+              </table>
+            </div>
+          </section>
+        </aside>
       </section>
-      <section class="panel" aria-labelledby="evidence-title">
-        <h2 id="evidence-title">验证协议与算法出处</h2>
-        <dl id="project-record" class="records"></dl>
-        <div id="run-records" class="run-records"></div>
-      </section>
-      <section class="panel" aria-labelledby="package-title">
-        <h2 id="package-title">复现包</h2>
-        <p id="package-status" class="muted"></p>
-        <dl id="package-record" class="records"></dl>
+      <section id="replay" class="layout" role="tabpanel" aria-labelledby="tab-replay" hidden>
+        <div class="panel" aria-labelledby="evidence-title">
+          <h2 id="evidence-title">验证协议与算法出处</h2>
+          <dl id="project-record" class="records"></dl>
+          <div id="run-records" class="run-records"></div>
+        </div>
+        <aside class="panel" aria-labelledby="package-title">
+          <h2 id="package-title">复现包</h2>
+          <p id="package-status" class="muted"></p>
+          <dl id="package-record" class="records"></dl>
+        </aside>
       </section>
     </div>
   </main>
