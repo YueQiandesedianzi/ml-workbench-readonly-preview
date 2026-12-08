@@ -129,7 +129,10 @@
       <section id="results" class="stage2-section panel" aria-labelledby="results-title">
         <div class="panel-head">
           <div><h2 id="results-title">运行结果</h2><p class="muted" id="results-note">暂无运行记录。</p></div>
-          <label class="result-control" for="run-select" id="run-history" hidden>运行记录<select id="run-select" name="run_id"></select></label>
+          <div class="result-actions">
+            <label class="result-control" for="run-select" id="run-history" hidden>运行记录<select id="run-select" name="run_id"></select></label>
+            <a class="action" id="open-rounds" href="/stage3" hidden>从此轮开分支</a>
+          </div>
         </div>
         <dl class="stage2-facts result-facts" id="result-facts" hidden></dl>
         <div id="result-metrics" class="result-metrics" hidden></div>

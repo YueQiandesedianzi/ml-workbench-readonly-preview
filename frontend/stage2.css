@@ -149,6 +149,7 @@
 .registered-source { margin-top: 10px; color: var(--green); }
 .registered-source summary { font-size: 13px; font-weight: 700; }
 .result-control { min-width: min(260px, 100%); max-width: 100%; font-size: 13px; }
+.result-actions { display: flex; align-items: end; flex-wrap: wrap; gap: 9px; }
 .result-facts { margin-block: 16px; }
 .result-metrics {
   display: grid;

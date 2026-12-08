@@ -34,6 +34,7 @@ WORKBENCH_PROJECT: Path | None = None
 PREFLIGHT_REPORT: Path | None = None
 STAGE2 = None
 STAGE2_ENDPOINT = "/api/workbench/stage2"
+STAGE3_ENDPOINT = "/api/workbench/stage3"
 STAGE2_ACTIONS = {"drafts", "validate", "confirm", "run"}
 STAGE2_BODY_LIMIT = 512 * 1024
 COMPARISON_FILE = "comparison.json"
@@ -426,15 +427,19 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, (FRONTEND / "preflight.html").read_bytes(), "text/html; charset=utf-8")
         if path == "/stage2":
             return self._send(200, (FRONTEND / "stage2.html").read_bytes(), "text/html; charset=utf-8")
+        if path == "/stage3":
+            return self._send(200, (FRONTEND / "stage3.html").read_bytes(), "text/html; charset=utf-8")
         if path in (
             "/app.js", "/styles.css", "/workbench-shell.css",
             "/viscosity.js", "/viscosity.css", "/preflight.js", "/preflight.css",
-            "/stage2.js", "/stage2.css",
+            "/stage2.js", "/stage2.css", "/stage3.js", "/stage3.css",
         ):
             ctype = "application/javascript; charset=utf-8" if path.endswith(".js") else "text/css; charset=utf-8"
             return self._send(200, (FRONTEND / path.lstrip("/")).read_bytes(), ctype)
         if path == STAGE2_ENDPOINT and not parsed.params and not parsed.query:
             return self._send_stage2("catalog")
+        if path == STAGE3_ENDPOINT and not parsed.params and not parsed.query:
+            return self._send_stage2("catalog", stage=3)
         if path in WORKBENCH_ROUTES:
             artifact = WORKBENCH_ROUTES[path]
             if parsed.params or (parsed.query and artifact != "source"):
@@ -634,7 +639,7 @@ class Handler(BaseHTTPRequestHandler):
         self.close_connection = True
         self._send(code, json.dumps(payload, ensure_ascii=False).encode("utf-8"), extra_headers=headers)
 
-    def _send_stage2(self, operation: str) -> None:
+    def _send_stage2(self, operation: str, *, stage: int = 2) -> None:
         writing = operation != "catalog"
         self.close_connection = True
 
@@ -643,10 +648,10 @@ class Handler(BaseHTTPRequestHandler):
                        extra_headers={"Cache-Control": "no-store", "Connection": "close"})
 
         if not self._local_origin(require_origin=writing):
-            return respond(403, {"error": "第 2 阶段只接受本机同源页面的请求。"})
+            return respond(403, {"error": f"第 {stage} 阶段只接受本机同源页面的请求。"})
         if STAGE2 is None:
             return respond(405 if writing else 200, {
-                "ready": False, "error": "第 2 阶段尚未为本机服务启用。",
+                "ready": False, "error": f"第 {stage} 阶段尚未为本机服务启用。",
             })
         from workbench.core import WorkbenchError
 
@@ -671,7 +676,7 @@ class Handler(BaseHTTPRequestHandler):
         except TimeoutError:
             return respond(408, {"error": "读取请求超时。"})
         except (OSError, KeyError, TypeError):
-            return respond(503, {"error": "第 2 阶段暂不可用。请检查本地运行环境。"})
+            return respond(503, {"error": f"第 {stage} 阶段暂不可用。请检查本地运行环境。"})
 
     def do_POST(self):
         parsed = urlparse(self.path)
@@ -680,6 +685,8 @@ class Handler(BaseHTTPRequestHandler):
             operation = parsed.path.removeprefix(prefix)
             if operation in STAGE2_ACTIONS:
                 return self._send_stage2(operation)
+        if parsed.path == STAGE3_ENDPOINT + "/branch" and not parsed.params and not parsed.query:
+            return self._send_stage2("branch", stage=3)
         self._reject(405, {"ok": False, "error": "只读演示：POST /api/run 与 /api/action 未启用"}, allow="GET")
 
     def _not_implemented(self) -> None:
@@ -781,4 +788,5 @@ if __name__ == "__main__":
             print(f"PU 数据冻结预检：http://127.0.0.1:{port}/preflight", flush=True)
         if STAGE2 is not None:
             print(f"算法模块与冻结任务运行：http://127.0.0.1:{port}/stage2", flush=True)
+            print(f"历史轮次分支与对比：http://127.0.0.1:{port}/stage3", flush=True)
         ThreadingHTTPServer(("127.0.0.1", port), Handler).serve_forever()

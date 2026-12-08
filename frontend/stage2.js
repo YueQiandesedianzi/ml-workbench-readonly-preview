@@ -298,8 +298,10 @@ function renderResult() {
   const run = state.runs.find(({ id }) => id === byId("run-select").value);
   const container = byId("result-metrics");
   const facts = byId("result-facts");
+  const branch = byId("open-rounds");
   container.replaceChildren();
   facts.hidden = !run;
+  branch.hidden = !run;
   if (!run) {
     byId("results-note").textContent = "暂无运行记录。";
     container.hidden = true;
@@ -308,9 +310,11 @@ function renderResult() {
   const task = state.tasks.find(({ id }) => id === run.task_id);
   const module = state.modules.find(({ id }) => id === run.module_id);
   const preprocess = state.modules.find(({ id }) => id === run.preprocessing_id);
+  branch.href = `/stage3?parent=${encodeURIComponent(run.id)}#new-branch`;
   byId("results-note").textContent = "折外和开发验证结果。";
   factList(facts, [
     ["运行编号", run.id, true],
+    ["父轮次", run.parent_id, true],
     ["任务", task?.title ?? run.task_id],
     ["算法", module?.name ?? run.module_id],
     ["预处理", preprocess?.name ?? (run.preprocessing_id ? run.preprocessing_id : "默认预处理")],

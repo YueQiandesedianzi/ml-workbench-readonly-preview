@@ -1,4 +1,4 @@
-"""Stage 2 session over an explicitly accepted set of frozen PU projects."""
+"""Module execution and history branches over accepted frozen PU projects."""
 from __future__ import annotations
 
 import json
@@ -133,7 +133,7 @@ class Stage2Workspace:
 
     def catalog(self) -> dict:
         tasks = self._approved_tasks()
-        runs = [core.read_json(path) for path in self.runs_path.glob("stage2-*.json")]
+        runs = self._recorded_runs()
         return {
             "ready": True,
             "tasks": [
@@ -146,6 +146,9 @@ class Stage2Workspace:
             "modules": self.registry.list_modules(),
             "runs": sorted(runs, key=lambda run: (run["started_at"], run["id"]), reverse=True),
         }
+
+    def _recorded_runs(self) -> list[dict]:
+        return [core.read_json(path) for path in self.runs_path.glob("stage[23]-*.json")]
 
     def dispatch(self, operation: str, body: dict) -> dict:
         self._approved_tasks()
@@ -165,6 +168,8 @@ class Stage2Workspace:
             )}
         if operation == "run":
             return {"run": self._submit(body)}
+        if operation == "branch":
+            return {"run": self._branch(body)}
         raise core.WorkbenchError("未知的第 2 阶段操作。")
 
     def _submit(self, body: dict) -> dict:
@@ -187,8 +192,69 @@ class Stage2Workspace:
                 preprocessor["id"], _params(body.get("preprocessing_params")),
             ) if preprocessor else None,
         }
+        return self._schedule(task, job)
+
+    def _branch(self, body: dict) -> dict:
+        if body.keys() - {"parent_id", "changed_slot", "module_id", "params"}:
+            raise core.WorkbenchError("分支只允许指定父轮次和要替换的一个模块。")
+        parent_id = _identifier(body.get("parent_id"), "父轮次 ID")
+        slot = body.get("changed_slot")
+        if slot not in ("algorithm", "preprocessing"):
+            raise core.WorkbenchError("请选择替换算法或预处理模块。")
+        parent = next((item for item in self._recorded_runs() if item["id"] == parent_id), None)
+        if parent is None:
+            raise core.WorkbenchError("未找到可分支的已完成历史轮次。")
+        task = self._task(parent["task_id"])
+        project, protocol_id = self._project(task)
+        protocol = core.load_protocol(project, protocol_id)
+        history = core.read_json(project.path("runs", parent_id, "run_summary.json"))
+        if history.get("run_id") != parent_id or history.get("status") != "succeeded":
+            raise core.WorkbenchError("只能从已完成并保存结果的轮次创建分支。")
+        if (parent.get("protocol_id") != protocol_id or history.get("protocol_id") != protocol_id
+                or parent.get("assignments_sha256") != protocol["assignments_sha256"]
+                or history.get("assignments_sha256") != protocol["assignments_sha256"]
+                or history.get("protocol_sha256") != protocol["content_sha256"]
+                or history.get("dataset_sha256") != task["artifacts"]["dataset_sha256"]):
+            raise core.WorkbenchError("父轮次的冻结协议或数据版本与当前验收记录不一致。")
+
+        old_algorithm = self.registry.get_module(parent["module_id"])
+        old_preprocessing = (self.registry.get_module(parent["preprocessing_id"])
+                             if parent.get("preprocessing_id") else None)
+        recorded_preprocessing = history.get("preprocessing_module")
+        if (not _matches_source(old_algorithm, history.get("algorithm"))
+                or not _matches_source(old_preprocessing, recorded_preprocessing)
+                or history.get("params") != parent.get("params")
+                or (recorded_preprocessing or {}).get("params") != parent.get("preprocessing_params")):
+            raise core.WorkbenchError("父轮次的已登记源码或运行参数与历史记录不一致。")
+
+        replacement = self.registry.get_module(_identifier(body.get("module_id"), "替换模块 ID"))
+        algorithm_kind = "regression" if task["task_type"] == "regression" else "classification"
+        expected = algorithm_kind if slot == "algorithm" else "preprocessing"
+        if replacement["task_type"] != expected:
+            raise core.WorkbenchError("替换模块与所选步骤或任务类型不匹配。")
+        prior = old_algorithm if slot == "algorithm" else old_preprocessing
+        if prior and replacement["source_sha256"] == prior["source_sha256"]:
+            raise core.WorkbenchError("替换模块须使用与父轮次不同的源码。")
+
+        params = self.registry.run_params(replacement["id"], _params(body.get("params")))
+        job = {
+            "task_id": task["id"],
+            "module_id": replacement["id"] if slot == "algorithm" else old_algorithm["id"],
+            "params": params if slot == "algorithm" else history["params"],
+            "preprocessing_id": replacement["id"] if slot == "preprocessing" else parent.get("preprocessing_id"),
+            "preprocessing_params": params if slot == "preprocessing" else parent.get("preprocessing_params"),
+            "branch": {
+                "parent_id": parent_id, "parent_round_id": history.get("round_id") or parent_id,
+                "changed_slot": slot, "contract_id": history["contract_id"], "seed": history["seed"],
+                "from_module_id": prior["id"] if prior else None, "to_module_id": replacement["id"],
+            },
+        }
+        return self._schedule(task, job)
+
+    def _schedule(self, task: dict, job: dict) -> dict:
         digest = core.sha256_bytes(json.dumps(job, sort_keys=True, ensure_ascii=False, allow_nan=False).encode("utf-8"))
-        receipt = self.runs_path / f"stage2-{digest[:24]}.json"
+        stage = "stage3" if "branch" in job else "stage2"
+        receipt = self.runs_path / f"{stage}-{digest[:24]}.json"
         if receipt.is_file():
             project, protocol_id = self._project(task)
             core.load_assignments(project, protocol_id)
@@ -222,7 +288,7 @@ class Stage2Workspace:
         return core.read_json(receipt)
 
     def _execute(self, job: dict, receipt: Path) -> None:
-        from .runner import run_frozen_task
+        from .runner import run_baseline, run_frozen_task
 
         with _worker_lock(self.state / "training.lock"):
             if receipt.is_file():
@@ -231,6 +297,7 @@ class Stage2Workspace:
             project, protocol_id = self._project(task)
             module = self.registry.get_module(job["module_id"])
             preprocessor = self.registry.get_module(job["preprocessing_id"]) if job["preprocessing_id"] else None
+            branch = job.get("branch")
             with ExitStack() as stack:
                 bundle = stack.enter_context(self.registry.source_bundle(module["id"]))
                 preprocessing = {}
@@ -240,10 +307,19 @@ class Stage2Workspace:
                         "preprocessing_record": preprocessor,
                         "preprocessing_params": job["preprocessing_params"],
                     }
-                result = run_frozen_task(
-                    project, protocol_id, algorithm_bundle=bundle, algorithm_record=module,
-                    params=job["params"], **preprocessing,
-                )
+                configuration = {"algorithm_bundle": bundle, "algorithm_record": module,
+                                 "params": job["params"], **preprocessing}
+                if branch:
+                    round_id = "round-" + receipt.stem.removeprefix("stage3-")
+                    result = run_baseline(
+                        project, branch["contract_id"], protocol_id, family="custom", seed=branch["seed"],
+                        round_id=round_id, parent_round_id=branch["parent_round_id"],
+                        changes=[{key: branch[key] for key in (
+                            "parent_id", "changed_slot", "from_module_id", "to_module_id",
+                        )}], **configuration,
+                    )
+                else:
+                    result = run_frozen_task(project, protocol_id, **configuration)
             evidence = core.read_json(project.path("runs", result["run_id"], "metrics.json"))
             primary = evidence["primary"]
             oof = {evidence["selection_metric"]: primary.get("pooled_oof")}
@@ -252,7 +328,7 @@ class Stage2Workspace:
                 oof[name] = metric.get("pooled_oof", metric.get("fold_mean"))
                 dev[name] = metric["dev"].get("value")
             counts = {role["role"]: role["rows"] for role in task["freeze"]["roles"] if role["role"] in ("train", "dev")}
-            core.write_json(receipt, {
+            run = {
                 "id": result["run_id"], "started_at": result["started_at"], "task_id": task["id"],
                 "module_id": module["id"], "protocol_id": protocol_id, "git_commit": module["git_commit"],
                 "source_sha256": module["source_sha256"], "class_order": result.get("class_labels", []),
@@ -261,7 +337,19 @@ class Stage2Workspace:
                 "preprocessing_git_commit": preprocessor["git_commit"] if preprocessor else None,
                 "params": job["params"], "preprocessing_params": job["preprocessing_params"],
                 "metrics": {"oof": oof, "dev": dev}, "counts": counts,
-            })
+                "seed": result["seed"], "primary_metric": evidence["selection_metric"],
+                "protocol_sha256": result["protocol_sha256"], "dataset_sha256": result["dataset_sha256"],
+            }
+            if branch:
+                run.update(parent_id=branch["parent_id"], changed_slot=branch["changed_slot"],
+                           round_id=result["round_id"])
+            core.write_json(receipt, run)
+
+
+def _matches_source(module: dict | None, evidence: dict | None) -> bool:
+    if module is None or evidence is None:
+        return module is evidence
+    return all(module[key] == evidence.get(key) for key in ("git_sha", "module_path", "source_sha256"))
 
 
 def _worker(path: Path) -> int:
