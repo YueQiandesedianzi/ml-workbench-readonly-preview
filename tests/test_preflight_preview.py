@@ -37,6 +37,11 @@ class PreflightPreviewTests(TestCase):
         status, _, body = self.request("GET", "/preflight")
         self.assertEqual(status, 200)
         self.assertIn("冻结预检", body.decode("utf-8"))
+        self.assertIn(b'href="/workbench-shell.css"', body)
+        self.assertIn(b'href="/workbench-shell.css"', self.request("GET", "/viscosity")[2])
+        status, headers, _ = self.request("GET", "/workbench-shell.css")
+        self.assertEqual(status, 200)
+        self.assertEqual(headers["Content-Type"], "text/css; charset=utf-8")
         for path in ("/preflight.js", "/preflight.css", "/viscosity", "/api/cases"):
             self.assertEqual(self.request("GET", path)[0], 200)
         endpoint = "/api/workbench/preflight"

@@ -420,7 +420,10 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, (FRONTEND / "viscosity.html").read_bytes(), "text/html; charset=utf-8")
         if path == "/preflight":
             return self._send(200, (FRONTEND / "preflight.html").read_bytes(), "text/html; charset=utf-8")
-        if path in ("/app.js", "/styles.css", "/viscosity.js", "/viscosity.css", "/preflight.js", "/preflight.css"):
+        if path in (
+            "/app.js", "/styles.css", "/workbench-shell.css",
+            "/viscosity.js", "/viscosity.css", "/preflight.js", "/preflight.css",
+        ):
             ctype = "application/javascript; charset=utf-8" if path.endswith(".js") else "text/css; charset=utf-8"
             return self._send(200, (FRONTEND / path.lstrip("/")).read_bytes(), ctype)
         if path in WORKBENCH_ROUTES:

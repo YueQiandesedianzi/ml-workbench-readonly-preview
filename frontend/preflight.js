@@ -5,6 +5,8 @@ const format = new Intl.NumberFormat("zh-CN", { maximumSignificantDigits: 9 });
 const taskNames = { regression: "回归", binary: "二分类", multiclass: "多分类" };
 const roleNames = { train: "训练", dev: "开发验证", test: "封存测试" };
 const strategies = { group: "分组", stratified_group: "分组分层", iid: "随机" };
+const tabs = [...document.querySelectorAll(".tabs [role=tab]")];
+let activeStep = 0;
 const statuses = {
   awaiting_review: "等待验收",
   pass: "通过",
@@ -40,13 +42,13 @@ function badge(node, status) {
 
 function panel(title, description) {
   const section = element("section", undefined, "panel");
-  section.append(element("h3", title));
-  if (description) section.append(element("p", description, "muted panel-description"));
+  section.append(element("h2", title));
+  if (description) section.append(element("p", description, "muted"));
   return section;
 }
 
-function metricList(entries, className = "metrics-grid") {
-  const list = element("dl", undefined, className);
+function metricList(entries) {
+  const list = element("dl", undefined, "metrics-grid");
   for (const [label, value] of entries) {
     if (value === undefined || value === null || value === "") continue;
     const field = element("div", undefined, "metric");
@@ -123,18 +125,25 @@ function leakagePanel(task) {
     const rows = exclusions.map((column) => [column.column ?? String(column), column.reason ?? "—"]);
     section.append(dataTable("排除列与理由", ["列名", "理由"], rows));
   }
+  return section;
+}
+
+function featuresPanel(task) {
+  const section = panel("输入特征", task.input_scope);
+  section.append(facts([
+    [task.task_type === "regression" ? "目标列" : "标签列", targetName(task)],
+    ["登记样本", count(task.rows)],
+    ["选用特征", count(task.feature_count)],
+  ]));
   const selected = Array.isArray(task.features) ? task.features : [];
   if (selected.length) {
-    const details = element("details", undefined, "details");
-    details.append(element("summary", `查看选用特征列（${selected.length}）`));
     const missing = new Map((task.data_quality ?? []).filter((item) => item.code === "missing_values")
       .map((item) => [item.column, item.count]));
     const rows = selected.map((column) => [
       column, { numeric: "数值", categorical: "类别" }[task.feature_types?.[column]] ?? "—",
       { text: count(missing.get(column) ?? 0), numeric: true },
     ]);
-    details.append(dataTable("选用特征及缺失量", ["列名", "类型", "缺失行数"], rows));
-    section.append(details);
+    section.append(dataTable("选用特征及缺失量", ["列名", "类型", "缺失行数"], rows));
   }
   return section;
 }
@@ -151,7 +160,7 @@ function duplicatePanel(task) {
     ["跨角色或内折组", task.freeze?.crossing_groups],
   ]);
   if (metrics.children.length) section.append(metrics);
-  if (groups.note) section.append(element("p", groups.note, "muted panel-description"));
+  if (groups.note) section.append(element("p", groups.note, "muted"));
   return section;
 }
 
@@ -160,16 +169,7 @@ function distributionPanel(task) {
   const labels = Array.isArray(task.labels) ? task.labels : [];
   const roles = Array.isArray(freeze.roles) ? freeze.roles : [];
   const folds = Array.isArray(freeze.inner_folds) ? freeze.inner_folds : [];
-  const section = panel("冻结划分与逐折分布");
-  if (freeze.note) section.append(element("p", freeze.note, "muted panel-description"));
-  if (freeze.protocol_id || freeze.folds || freeze.seed !== undefined) {
-    section.append(facts([
-      ["协议", freeze.protocol_id, true],
-      ["策略", strategies[freeze.strategy] ?? freeze.strategy],
-      ["交叉验证折数", freeze.folds === undefined ? null : count(freeze.folds)],
-      ["随机种子", freeze.seed === undefined ? null : count(freeze.seed)],
-    ]));
-  }
+  const section = panel("冻结划分与逐折分布", freeze.note);
   const columns = ["样本数", "输入组数", ...labels];
   function cells(metrics) {
     const sizes = [{ text: count(metrics.rows), numeric: true }, { text: count(metrics.groups), numeric: true }];
@@ -195,10 +195,30 @@ function distributionPanel(task) {
     section.append(dataTable("训练范围内的拟合与验证折", ["折内角色", ...columns], rows));
   }
   if (freeze.error) {
-    const warning = element("p", freeze.error, "notice");
-    warning.dataset.level = "blocked";
-    section.append(warning);
+    section.append(element("p", freeze.error, "notice"));
   }
+  return section;
+}
+
+function freezePanel(task) {
+  const freeze = task.freeze ?? {};
+  const labels = task.labels ?? [];
+  const folds = freeze.inner_folds ?? [];
+  let coverage;
+  if (labels.length && folds.length) {
+    const covered = folds.filter(({ fit, validation }) => labels.every((label) =>
+      fit?.class_counts?.[label] > 0 && validation?.class_counts?.[label] > 0)).length;
+    coverage = `${covered} / ${folds.length} 折的拟合与验证集均含所有类别`;
+  }
+  const section = panel("冻结协议", "封存测试只显示划分汇总。");
+  section.append(facts([
+    ["协议", freeze.protocol_id, true],
+    ["策略", strategies[freeze.strategy] ?? freeze.strategy],
+    ["交叉验证折数", freeze.folds == null ? null : count(freeze.folds)],
+    ["随机种子", freeze.seed == null ? null : count(freeze.seed)],
+    ["跨角色或内折组", freeze.crossing_groups == null ? null : count(freeze.crossing_groups)],
+    ["类别覆盖", coverage],
+  ]));
   return section;
 }
 
@@ -229,28 +249,115 @@ function sourcePanel(task) {
     ["项目 ID", task.project_id, true],
     ["数据 ID", artifacts.dataset_id ?? task.dataset_id, true],
     ["登记数据 SHA-256", artifacts.dataset_sha256, true],
+    ["冻结协议", freeze.protocol_id, true],
     ["冻结划分 SHA-256", freeze.assignments_sha256, true],
   ]));
   return section;
 }
 
-function showTask(task, button) {
-  const { id } = button;
-  for (const tab of byId("task-tabs").children) {
-    tab.setAttribute("aria-selected", String(tab.id === id));
-    tab.tabIndex = tab.id === id ? 0 : -1;
+function targetName(task) {
+  return task.target_unit ? `${task.target}（${task.target_unit}）` : task.target;
+}
+
+function activateTab(id, focus = false) {
+  for (const tab of tabs) {
+    const selected = tab.getAttribute("aria-controls") === id;
+    tab.setAttribute("aria-selected", String(selected));
+    tab.tabIndex = selected ? 0 : -1;
+    byId(tab.getAttribute("aria-controls")).hidden = !selected;
+    if (selected && focus) tab.focus();
   }
-  byId("task-panel").setAttribute("aria-labelledby", id);
+}
+
+function showWorkflow(task, report) {
+  const kind = taskNames[task.task_type] ?? task.task_type;
+  const freeze = task.freeze ?? {};
+  const audit = task.leakage?.checks ?? [];
+  const auditStatus = ["blocked", "warning"].find((status) => audit.some((check) => check.status === status));
+  const steps = [
+    {
+      phase: "方案", name: task.title, status: kind,
+      description: "当前任务的预测目标与样本范围。",
+      fields: [["目标", targetName(task)], ["样本", count(task.rows)], ["类别", task.labels?.join("、")]],
+    },
+    {
+      phase: "数据与切分", name: "公开数据登记与重复分组",
+      status: freeze.status === "FROZEN" ? "已冻结" : "待冻结",
+      description: "以入模特征识别重复输入，冻结训练、开发验证与封存测试的分组边界。",
+      fields: [
+        ["来源文件", task.source?.filename],
+        ["输入组数", count(task.duplicates?.group_count)],
+        ["切分策略", strategies[freeze.strategy] ?? freeze.strategy],
+      ],
+      view: "data", link: "查看数据与分组",
+    },
+    {
+      phase: "预处理", name: "输入特征与标签泄漏检查",
+      status: statuses[auditStatus] ?? (audit.length ? "已检查" : "待检查"), level: auditStatus,
+      description: "登记候选特征的类型及缺失情况，检查目标列和可识别的标签代理列。",
+      fields: [["选用特征", count(task.feature_count)], ["排除列", count(task.leakage?.excluded?.length)]],
+      view: "data", link: "查看特征与排除列",
+    },
+    {
+      phase: "算法", name: "模型与调参", status: "待验收后开始",
+      description: "模型训练与调参在下一阶段使用当前任务的冻结协议。",
+      fields: [["训练运行", count(report.training_runs)]],
+    },
+    {
+      phase: "验证与结论", name: "角色与逐折分布",
+      status: freeze.inner_folds?.length ? "已复核分布" : "待复核",
+      description: "查看外层角色与内折拟合、验证子集的样本数及目标分布。",
+      fields: [["交叉验证折数", count(freeze.folds)], ["跨角色或内折组", count(freeze.crossing_groups)]],
+      view: "results", link: "查看冻结划分与逐折分布",
+    },
+    {
+      phase: "决策", name: "第 1 阶段冻结预检", status: statuses[report.status], level: report.status,
+      description: "数据来源、冻结协议和验收报告可在复现记录中核对。",
+      fields: [["状态", statuses[report.status]], ["冻结协议", freeze.protocol_id, true]],
+      view: "replay", link: "查看复现记录",
+    },
+  ];
+  const buttons = [];
+  function inspect(index) {
+    activeStep = index;
+    const step = steps[index];
+    buttons.forEach((button, buttonIndex) => button.setAttribute("aria-pressed", String(buttonIndex === index)));
+    const title = element("h2", step.phase);
+    title.id = "inspect-title";
+    byId("inspect-content").replaceChildren(title, element("p", step.description, "muted"), facts(step.fields));
+    const link = byId("inspect-link");
+    link.hidden = !step.view;
+    link.textContent = step.link ?? "";
+    link.onclick = step.view ? () => activateTab(step.view, true) : null;
+  }
+  byId("workflow-steps").replaceChildren(...steps.map((step, index) => {
+    const row = element("li");
+    const button = element("button", undefined, "workflow-step");
+    button.type = "button";
+    button.setAttribute("aria-controls", "inspect-content");
+    const status = element("span", step.status, "node-status");
+    if (step.level) status.dataset.level = step.level;
+    button.append(element("strong", step.name), status);
+    button.addEventListener("click", () => inspect(index));
+    buttons.push(button);
+    row.append(element("span", step.phase, "stage-name"), button);
+    return row;
+  }));
+  inspect(activeStep);
+}
+
+function showTask(task, report) {
   byId("task-title").textContent = task.title;
   const field = task.task_type === "regression" ? "目标列" : "标签列";
-  const unit = task.target_unit ? `（${task.target_unit}）` : "";
-  const detail = [`${field} ${task.target}${unit}`, `${count(task.rows)} 行`, `${count(task.feature_count)} 个输入特征`];
+  const detail = [`${field} ${targetName(task)}`, `${count(task.rows)} 行`, `${count(task.feature_count)} 个输入特征`];
   if (task.labels?.length) detail.push(`标签 ${task.labels.join("、")}`);
   byId("task-subtitle").textContent = detail.join("  ·  ");
-  badge(byId("task-status"), task.status);
-  const audit = element("div", undefined, "audit-pair");
-  audit.append(leakagePanel(task), duplicatePanel(task));
-  byId("task-blocks").replaceChildren(audit, distributionPanel(task), sourcePanel(task));
+  showWorkflow(task, report);
+  byId("feature-panel").replaceChildren(featuresPanel(task));
+  byId("audit-panel").replaceChildren(leakagePanel(task), duplicatePanel(task));
+  byId("distribution-panel").replaceChildren(distributionPanel(task));
+  byId("freeze-panel").replaceChildren(freezePanel(task));
+  byId("source-panel").replaceChildren(sourcePanel(task));
 }
 
 function showReport(report) {
@@ -260,39 +367,13 @@ function showReport(report) {
   const summary = [`${tasks.length} 项任务`, sourceCount && `${sourceCount} 份公开 PU 表格`];
   if (report.training_runs === 0) summary.push("训练运行 0 次");
   byId("overview").textContent = summary.filter(Boolean).join("  ·  ");
-  byId("report-link").hidden = false;
   const notes = Array.isArray(report.notes) ? report.notes : [];
   byId("notes-list").replaceChildren(...notes.map((note) => element("li", note)));
-  byId("report-notes").hidden = !notes.length;
-  const buttons = tasks.map((task, index) => {
-    const button = element("button", undefined, "task-tab");
-    button.type = "button";
-    button.id = `task-tab-${index}`;
-    button.setAttribute("role", "tab");
-    button.setAttribute("aria-controls", "task-panel");
-    button.append(
-      element("span", taskNames[task.task_type] ?? task.task_type, "tab-kind"),
-      element("span", task.title, "tab-title"),
-      element("span", `${task.target} · ${count(task.rows)} 行`, "tab-detail"),
-    );
-    button.addEventListener("click", () => showTask(task, button));
-    button.addEventListener("keydown", (event) => {
-      const order = {
-        ArrowRight: (index + 1) % tasks.length,
-        ArrowLeft: (index - 1 + tasks.length) % tasks.length,
-        Home: 0,
-        End: tasks.length - 1,
-      };
-      const next = order[event.key];
-      if (!Number.isInteger(next)) return;
-      event.preventDefault();
-      buttons[next].click();
-      buttons[next].focus();
-    });
-    return button;
-  });
-  byId("task-tabs").replaceChildren(...buttons);
-  showTask(tasks[0], buttons[0]);
+  const choice = byId("task-select");
+  choice.replaceChildren(...tasks.map((task) => element("option", task.title)));
+  choice.onchange = () => showTask(tasks[choice.selectedIndex], report);
+  showTask(tasks[0], report);
+  byId("task-choice").hidden = false;
   byId("load-state").hidden = true;
   byId("report").hidden = false;
 }
@@ -313,6 +394,22 @@ async function loadReport() {
   }
   byId("reload").hidden = false;
 }
+
+tabs.forEach((tab, index) => {
+  tab.addEventListener("click", () => activateTab(tab.getAttribute("aria-controls")));
+  tab.addEventListener("keydown", (event) => {
+    const positions = {
+      ArrowRight: (index + 1) % tabs.length,
+      ArrowLeft: (index - 1 + tabs.length) % tabs.length,
+      Home: 0,
+      End: tabs.length - 1,
+    };
+    const next = positions[event.key];
+    if (!Number.isInteger(next)) return;
+    event.preventDefault();
+    activateTab(tabs[next].getAttribute("aria-controls"), true);
+  });
+});
 
 byId("reload").addEventListener("click", loadReport);
 loadReport();

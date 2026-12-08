@@ -1,58 +1,5 @@
-:root {
-  color-scheme: light;
-  --paper: #f7f7f2;
-  --surface: #fffefb;
-  --ink: #1b2b26;
-  --muted: #4f6359;
-  --green: #235e4c;
-  --light-green: #e7f0e8;
-  --rule: #d5e0d6;
-  --amber: #79512d;
-  --light-amber: #fcf0dc;
-  font: 15px/1.55 "Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC", system-ui, sans-serif;
-  background: var(--paper);
-  color: var(--ink);
-}
-
-* { box-sizing: border-box; }
-body, h1, h2, h3, p, dl, dd, figure { margin: 0; }
-[hidden] { display: none !important; }
-button, input, select { font: inherit; color: inherit; }
-button, summary { cursor: pointer; }
-a { color: var(--green); text-underline-offset: 4px; }
-:focus-visible { outline: 2px solid var(--green); outline-offset: 3px; }
-.muted { color: var(--muted); }
-.muted:empty { display: none; }
-.wrap { width: min(1120px, calc(100% - 64px)); margin-inline: auto; }
-.mast { background: var(--surface); border-bottom: 1px solid var(--rule); }
-.mast-inner { min-height: 66px; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
-.mast a { flex: none; font-size: 13px; }
-.brand { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 14px; font-weight: 700; }
-.tag { display: inline-flex; align-items: center; width: fit-content; border-radius: 4px; padding: 3px 8px; color: var(--green); background: var(--light-green); font-size: 12px; font-weight: 650; }
-main { padding: 36px 0 48px; }
-.project-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 12px 20px; }
 #project-provenance { font-size: 13px; margin-top: 5px; }
-.context { color: var(--green); font-weight: 700; font-size: 13px; }
-h1 { font-size: clamp(29px, 4vw, 44px); line-height: 1.18; letter-spacing: -.035em; margin: 4px 0 7px; }
-h2 { font-size: 21px; line-height: 1.3; }
-h3 { font-size: 15px; }
-.tabs { display: flex; gap: 24px; border-bottom: 1px solid var(--rule); margin: 24px 0; overflow-x: auto; }
-.tabs button { white-space: nowrap; background: transparent; border: 0; border-bottom: 2px solid transparent; padding: 10px 3px 12px; color: var(--muted); }
-.tabs button[aria-selected="true"] { color: var(--green); font-weight: 700; border-color: var(--green); }
-.tabs button:focus-visible { outline-offset: -3px; }
-.layout { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 20px; align-items: start; }
-.chart-layout { grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr); }
-.download, #reload, .action {
-  display: inline-block; padding: 8px 13px; color: #fff; background: var(--green);
-  border: 1px solid var(--green); border-radius: 6px; text-decoration: none; font-weight: 700;
-}
-.action { color: var(--green); background: transparent; font-size: 13px; }
-.action:hover { background: var(--light-green); }
-#reload, #load-state { margin-top: 13px; }
-.panel { min-width: 0; padding: clamp(17px, 3vw, 28px); background: var(--surface); border: 1px solid var(--rule); border-radius: 10px; }
 .analysis-panel { padding: clamp(14px, 2vw, 21px); }
-.panel-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 12px 24px; }
-.panel-head p, .panel > .muted { margin-top: 5px; font-size: 13px; }
 .round-choices { display: flex; flex-wrap: wrap; gap: 5px 13px; min-width: 0; padding: 0; margin: 13px 0 0; border: 0; font-size: 13px; }
 .round-choices legend { color: var(--muted); font-size: 12px; margin-bottom: 3px; }
 .round-choices label { display: inline-flex; align-items: center; gap: 5px; }
@@ -148,13 +95,6 @@ select, .chart-style-fields input { min-width: 0; min-height: 36px; padding: 5px
 .module-source p, .module-source pre { margin: 7px 0 0; font-size: 12px; }
 .module-source pre { max-height: 350px; padding: 10px; overflow: auto; background: #eef4ed; border-radius: 5px; }
 
-@media (max-width: 800px) {
-  .layout, .chart-layout { grid-template-columns: 1fr; }
-  .tabs { gap: 16px; }
-}
-
 @media (max-width: 560px) {
-  .wrap { width: calc(100% - 28px); }
-  .project-head { align-items: start; }
   .chart canvas { height: 300px; }
 }

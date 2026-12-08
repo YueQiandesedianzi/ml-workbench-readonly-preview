@@ -3,30 +3,30 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#153930">
+  <meta name="theme-color" content="#f7f7f2">
   <title>冻结预检 · 机器学习建模工作台</title>
+  <link rel="stylesheet" href="/workbench-shell.css">
   <link rel="stylesheet" href="/preflight.css">
   <script defer src="/preflight.js"></script>
 </head>
 <body>
-  <header class="masthead">
+  <header class="mast">
     <div class="wrap mast-inner">
-      <a class="brand" href="/">机器学习建模工作台</a>
-      <a class="mast-link" href="/">案例回放</a>
+      <div class="brand">机器学习建模探索工作台 <span id="status" class="tag" hidden></span></div>
+      <a href="/">案例回放</a>
     </div>
   </header>
   <main class="wrap">
-    <section class="hero" aria-labelledby="page-title">
+    <header class="project-head">
       <div>
-        <p class="eyebrow">公开 PU 数据 · 第 1 阶段</p>
-        <h1 id="page-title">冻结预检</h1>
-        <p id="overview">验收目标列、泄漏排除、重复分组和逐折分布。</p>
+        <p class="context">公开 PU 数据 · 第 1 阶段冻结预检</p>
+        <h1 id="task-title">公开 PU 数据冻结预检</h1>
+        <p id="task-subtitle" class="muted"></p>
       </div>
-      <div class="hero-actions">
-        <span id="status" class="badge" hidden></span>
-        <a id="report-link" href="/api/workbench/preflight" target="_blank" rel="noopener" hidden>查看报告 JSON</a>
-      </div>
-    </section>
+      <label id="task-choice" class="task-choice" hidden>验收任务
+        <select id="task-select"></select>
+      </label>
+    </header>
 
     <section id="load-state" class="panel" aria-label="报告读取状态">
       <p id="load-message" role="status">正在读取报告…</p>
@@ -34,20 +34,40 @@
     </section>
 
     <div id="report" hidden>
-      <div id="task-tabs" class="task-tabs" role="tablist" aria-label="验收任务"></div>
-      <section id="task-panel" role="tabpanel">
-        <header class="task-header">
-          <div>
-            <h2 id="task-title"></h2>
-            <p id="task-subtitle" class="muted"></p>
+      <nav class="tabs" role="tablist" aria-label="方案视图">
+        <button type="button" id="tab-flow" role="tab" aria-controls="flow" aria-selected="true">流程</button>
+        <button type="button" id="tab-data" role="tab" aria-controls="data" aria-selected="false" tabindex="-1">数据与预处理</button>
+        <button type="button" id="tab-results" role="tab" aria-controls="results" aria-selected="false" tabindex="-1">结果</button>
+        <button type="button" id="tab-replay" role="tab" aria-controls="replay" aria-selected="false" tabindex="-1">复现记录</button>
+      </nav>
+      <section id="flow" class="layout" role="tabpanel" aria-labelledby="tab-flow">
+        <div class="panel">
+          <div class="panel-head">
+            <div><h2>建模流程</h2><p class="muted">选择节点查看当前任务的配置与证据。</p></div>
           </div>
-          <div id="task-status" class="badge" hidden></div>
-        </header>
-        <div id="task-blocks"></div>
+          <ol id="workflow-steps" class="workflow-steps" aria-label="建模步骤"></ol>
+        </div>
+        <aside class="panel" aria-labelledby="inspect-title">
+          <div id="inspect-content" aria-live="polite"></div>
+          <button id="inspect-link" class="action inspect-link" type="button" hidden></button>
+        </aside>
       </section>
-      <section id="report-notes" class="panel report-notes" aria-labelledby="notes-title" hidden>
-        <h3 id="notes-title">报告说明</h3>
-        <ul id="notes-list"></ul>
+      <section id="data" class="layout" role="tabpanel" aria-labelledby="tab-data" hidden>
+        <div id="feature-panel" class="panel-slot"></div>
+        <aside id="audit-panel" class="panel-stack" aria-label="数据预检"></aside>
+      </section>
+      <section id="results" class="layout chart-layout" role="tabpanel" aria-labelledby="tab-results" hidden>
+        <div id="distribution-panel" class="panel-slot"></div>
+        <aside id="freeze-panel" class="panel-slot" aria-label="冻结协议摘要"></aside>
+      </section>
+      <section id="replay" class="layout" role="tabpanel" aria-labelledby="tab-replay" hidden>
+        <div id="source-panel" class="panel-slot"></div>
+        <aside id="report-notes" class="panel" aria-labelledby="notes-title">
+          <h2 id="notes-title">验收报告</h2>
+          <p id="overview" class="muted"></p>
+          <ul id="notes-list"></ul>
+          <a class="action" href="/api/workbench/preflight" target="_blank" rel="noopener">查看报告 JSON</a>
+        </aside>
       </section>
     </div>
   </main>
