@@ -370,7 +370,8 @@ async function loadWorkspace() {
     state.ready = true;
     byId("stage2-load").hidden = true;
     const taskPicker = byId("task-select");
-    fillOptions(taskPicker, state.tasks.map((task) => [task.id, task.title]), "暂无冻结任务", taskPicker.value);
+    const requestedTask = new URLSearchParams(location.search).get("task");
+    fillOptions(taskPicker, state.tasks.map((task) => [task.id, task.title]), "暂无冻结任务", taskPicker.value || requestedTask);
     renderDrafts();
     renderRunPickers();
     renderRuns(byId("run-select").value);

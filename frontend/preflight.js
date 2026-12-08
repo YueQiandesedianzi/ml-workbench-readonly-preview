@@ -14,6 +14,7 @@ const sections = [
 const statuses = {
   synthetic_ready: "模拟示例已就绪",
   awaiting_review: "等待验收",
+  awaiting_freeze: "等待冻结",
   accepted: "已验收",
   pass: "通过",
   warning: "需关注",
@@ -212,16 +213,17 @@ function distributionPanel(task) {
   return section;
 }
 
-function freezePanel(task) {
-  const freeze = task.freeze ?? {};
+function classCoverage(task) {
   const labels = task.labels ?? [];
-  const folds = freeze.inner_folds ?? [];
-  let coverage;
-  if (labels.length && folds.length) {
-    const covered = folds.filter(({ fit, validation }) => labels.every((label) =>
-      fit?.class_counts?.[label] > 0 && validation?.class_counts?.[label] > 0)).length;
-    coverage = `${covered} / ${folds.length} 折的拟合与验证集均含所有类别`;
-  }
+  const folds = task.freeze?.inner_folds ?? [];
+  if (!labels.length || !folds.length) return null;
+  const covered = folds.filter(({ fit, validation }) => labels.every((label) =>
+    fit?.class_counts?.[label] > 0 && validation?.class_counts?.[label] > 0)).length;
+  return `${covered} / ${folds.length} 折的拟合与验证集均含所有类别`;
+}
+
+function freezePanel(task, coverage) {
+  const freeze = task.freeze ?? {};
   const section = panel("冻结协议", "封存测试只显示划分汇总。");
   section.append(facts([
     ["协议", freeze.protocol_id, true],
@@ -273,11 +275,10 @@ function targetName(task) {
   return task.target_unit ? `${task.target}（${task.target_unit}）` : task.target;
 }
 
-function showWorkflow(task, report, article) {
+function showWorkflow(task, report, article, { status, ready, auditLevel }) {
   const kind = taskNames[task.task_type] ?? task.task_type;
   const freeze = task.freeze ?? {};
   const audit = task.leakage?.checks ?? [];
-  const auditStatus = ["blocked", "warning"].find((status) => audit.some((check) => check.status === status));
   const steps = [
     {
       phase: "方案", name: task.title, status: kind,
@@ -297,14 +298,14 @@ function showWorkflow(task, report, article) {
     },
     {
       phase: "预处理", name: "输入特征与标签泄漏检查",
-      status: statuses[auditStatus] ?? (audit.length ? "已检查" : "待检查"), level: auditStatus,
+      status: statuses[auditLevel] ?? (audit.length ? "已检查" : "待检查"), level: auditLevel,
       description: "登记候选特征的类型及缺失情况，检查目标列和可识别的标签代理列。",
       fields: [["选用特征", count(task.feature_count)], ["排除列", count(task.leakage?.excluded?.length)]],
       view: "data", link: "查看特征与排除列",
     },
     {
       phase: "算法", name: "模型与调参",
-      status: ["accepted", "synthetic_ready"].includes(report.status) ? "可进入第 2 阶段" : "待验收后开始",
+      status: ready ? "可进入第 2 阶段" : "预检通过后开始",
       description: "第 2 阶段的模块运行使用当前任务的冻结协议。",
       fields: [["预检时的训练运行", count(report.training_runs)]],
     },
@@ -316,9 +317,9 @@ function showWorkflow(task, report, article) {
       view: "results", link: "查看冻结划分与逐折分布",
     },
     {
-      phase: "决策", name: "第 1 阶段冻结预检", status: statuses[report.status], level: report.status,
+      phase: "决策", name: "第 1 阶段冻结预检", status: statuses[status], level: status,
       description: "数据来源、冻结协议和验收报告可在复现记录中核对。",
-      fields: [["状态", statuses[report.status]], ["冻结协议", freeze.protocol_id, true]],
+      fields: [["状态", statuses[status]], ["冻结协议", freeze.protocol_id, true]],
       view: "records", link: "查看复现记录",
     },
   ];
@@ -356,9 +357,9 @@ function showWorkflow(task, report, article) {
   inspect(0);
 }
 
-function renderSyntheticSummary(article, task, status, ready) {
+function renderTaskSummary(article, task, { synthetic, status, ready, auditLevel, coverage }) {
   const context = article.querySelector("[data-task-context]");
-  context.textContent = "第 1 阶段 · 模拟数据预检";
+  context.textContent = synthetic ? "第 1 阶段 · 模拟数据预检" : `第 1 阶段 · ${taskNames[task.task_type] ?? "公开数据"}预检`;
   context.hidden = false;
   badge(article.querySelector("[data-task-status]"), status);
 
@@ -368,8 +369,8 @@ function renderSyntheticSummary(article, task, status, ready) {
   const missingLabel = onlyMissing?.column === "cure_temp_c" ? "条温度缺失"
     : onlyMissing ? `条 ${onlyMissing.column} 缺失` : "项特征有缺失";
   const items = [
-    [task.rows, "条测量", "features"],
-    [task.duplicates?.group_count, "个配方", "duplicates"],
+    [task.rows, synthetic ? "条测量" : "条样本", "features"],
+    [task.duplicates?.group_count, synthetic ? "个配方" : "个输入组", "duplicates"],
     [Array.isArray(task.data_quality) ? (onlyMissing?.count ?? missing.length) : null, missingLabel, "features"],
     [task.freeze?.crossing_groups, "个跨分区组", "freeze"],
   ];
@@ -383,38 +384,61 @@ function renderSyntheticSummary(article, task, status, ready) {
     }));
 
   const leakage = article.querySelector("[data-summary-leakage]");
-  const excludedCopy = task.leakage?.excluded?.some(({ column }) => column === "post_test_strength_copy_mpa")
+  const excludedCopy = synthetic && task.leakage?.excluded?.some(({ column }) => column === "post_test_strength_copy_mpa")
     && task.leakage?.checks?.some((check) => check.label === "后测字段排除" && check.status === "pass");
   leakage.href = `#${article.id}-leakage`;
-  leakage.textContent = excludedCopy ? "已排除后测强度副本" : "查看标签泄漏检查";
-  leakage.hidden = false;
+  if (auditLevel) {
+    leakage.dataset.level = auditLevel;
+    leakage.textContent = `标签泄漏检查 · ${statuses[auditLevel]}`;
+  } else if (excludedCopy) {
+    leakage.textContent = "已排除后测强度副本";
+  } else {
+    const passed = task.leakage?.checks?.length && task.leakage.checks.every((check) => check.status === "pass");
+    leakage.textContent = passed ? "标签泄漏检查通过" : "查看标签泄漏检查";
+  }
+
+  if (coverage) {
+    const coverageLink = article.querySelector("[data-summary-coverage]");
+    coverageLink.href = `#${article.id}-distribution`;
+    coverageLink.textContent = coverage;
+    coverageLink.hidden = false;
+  }
 
   const next = article.querySelector("[data-summary-next]");
-  next.href = ready ? "/stage2" : `#${article.id}-data`;
-  next.textContent = ready ? "进入模块接入与运行" : "查看预检明细";
-  article.querySelector("[data-summary-source]").hidden = task.source?.path !== "sources/synthetic_pu_tensile.csv";
+  if (ready) {
+    next.href = !synthetic && task.id ? `/stage2?task=${encodeURIComponent(task.id)}` : "/stage2";
+    next.textContent = "进入模块接入与运行";
+  } else if (auditLevel === "blocked") {
+    next.href = leakage.getAttribute("href");
+    next.textContent = "查看待处理项";
+  } else if (status === "blocked" || status === "awaiting_freeze") {
+    next.href = `#${article.id}-results`;
+    next.textContent = "查看冻结划分";
+  } else {
+    next.href = `#${article.id}-data`;
+    next.textContent = "查看预检明细";
+  }
+  article.querySelector("[data-summary-source]").hidden = !synthetic || task.source?.path !== "sources/synthetic_pu_tensile.csv";
   article.querySelector("[data-task-summary]").hidden = false;
 }
 
-function renderTask(task, report, index, { syntheticLanding, ready }) {
+function renderTask(task, report, index, syntheticLanding) {
   const article = byId("task-template").content.firstElementChild.cloneNode(true);
   article.id = `task-${index + 1}`;
+  const synthetic = report.data_kind === "synthetic";
   let title = article.querySelector("[data-task-title]");
   if (syntheticLanding) {
     const mainTitle = element("h1");
     mainTitle.dataset.taskTitle = "";
     title.replaceWith(mainTitle);
     title = mainTitle;
-    article.classList.add("synthetic-task");
   }
   title.id = `${article.id}-title`;
   title.textContent = task.title;
   article.setAttribute("aria-labelledby", title.id);
   article.tabIndex = -1;
   const field = task.task_type === "regression" ? "目标列" : "标签列";
-  const detail = [`${field} ${targetName(task)}`];
-  if (!syntheticLanding) detail.push(`${count(task.rows)} 行`);
-  detail.push(`${count(task.feature_count)} 个输入特征`);
+  const detail = [`${field} ${targetName(task)}`, `${count(task.feature_count)} 个输入特征`];
   if (task.labels?.length) detail.push(`标签 ${task.labels.join("、")}`);
   article.querySelector("[data-task-subtitle]").textContent = detail.join("  ·  ");
   const navigation = article.querySelector("[data-task-nav]");
@@ -425,23 +449,32 @@ function renderTask(task, report, index, { syntheticLanding, ready }) {
     target.tabIndex = -1;
     return anchor(label, target.id);
   }));
-  showWorkflow(task, report, article);
+  const checks = task.leakage?.checks ?? [];
+  const auditLevel = ["blocked", "warning"].find((level) => checks.some((check) => check.status === level));
+  let status = report.status ?? "awaiting_review";
+  if (auditLevel === "blocked" || task.freeze?.error || task.freeze?.crossing_groups > 0) {
+    status = "blocked";
+  } else if (task.freeze?.status !== "FROZEN") {
+    status = "awaiting_freeze";
+  }
+  const ready = status === "accepted" || status === "synthetic_ready";
+  const coverage = classCoverage(task);
+  showWorkflow(task, report, article, { status, ready, auditLevel });
   const features = featuresPanel(task);
   const leakage = leakagePanel(task);
   const duplicates = duplicatePanel(task);
-  const freeze = freezePanel(task);
+  const distribution = distributionPanel(task);
+  const freeze = freezePanel(task, coverage);
   article.querySelector("[data-feature-panel]").append(features);
   article.querySelector("[data-audit-panel]").append(leakage, duplicates);
-  article.querySelector("[data-distribution-panel]").append(distributionPanel(task));
+  article.querySelector("[data-distribution-panel]").append(distribution);
   article.querySelector("[data-freeze-panel]").append(freeze);
   article.querySelector("[data-source-panel]").append(sourcePanel(task));
-  if (syntheticLanding) {
-    for (const [key, target] of Object.entries({ features, leakage, duplicates, freeze })) {
-      target.id = `${article.id}-${key}`;
-      target.tabIndex = -1;
-    }
-    renderSyntheticSummary(article, task, ready ? "synthetic_ready" : (report.status ?? "awaiting_review"), ready);
+  for (const [key, target] of Object.entries({ features, leakage, duplicates, distribution, freeze })) {
+    target.id = `${article.id}-${key}`;
+    target.tabIndex = -1;
   }
+  renderTaskSummary(article, task, { synthetic, status, ready, auditLevel, coverage });
   return article;
 }
 
@@ -453,19 +486,16 @@ function showReport(report, acceptance) {
   if (ready) report = { ...report, status: synthetic ? "synthetic_ready" : "accepted" };
   byId("report-title").textContent = synthetic ? "PU 模拟数据冻结预检" : "公开 PU 数据冻结预检";
   document.title = synthetic ? "模拟数据冻结预检 · 机器学习建模工作台" : "冻结预检 · 机器学习建模工作台";
-  byId("project-head").hidden = syntheticLanding;
-  byId("project-actions").hidden = syntheticLanding || (!synthetic && !ready);
-  byId("synthetic-source").hidden = !synthetic;
-  byId("stage2-link").hidden = !ready;
-  badge(byId("status"), syntheticLanding ? null : report.status ?? "awaiting_review");
+  const projectHead = byId("project-head");
+  projectHead.hidden = syntheticLanding;
+  projectHead.classList.toggle("has-task-directory", !syntheticLanding);
   const sourceCount = new Set(tasks.map((task) => task.source?.filename).filter(Boolean)).size;
   const sourceType = synthetic ? "模拟 PU 表格" : "公开 PU 表格";
   const summary = [`${tasks.length} 项任务`, sourceCount && `${sourceCount} 份${sourceType}`];
-  if (report.training_runs === 0) summary.push("预检时训练 0 次");
   byId("overview").textContent = summary.filter(Boolean).join("  ·  ");
   const notes = Array.isArray(report.notes) ? report.notes : [];
   byId("notes-list").replaceChildren(...notes.map((note) => element("li", note)));
-  const articles = tasks.map((task, index) => renderTask(task, report, index, { syntheticLanding, ready }));
+  const articles = tasks.map((task, index) => renderTask(task, report, index, syntheticLanding));
   const directory = byId("task-directory");
   directory.hidden = syntheticLanding;
   directory.replaceChildren(...articles.map((article, index) => anchor(tasks[index].title, article.id)));
