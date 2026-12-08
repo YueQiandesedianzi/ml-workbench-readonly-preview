@@ -16,7 +16,7 @@
     </div>
   </header>
   <main class="wrap">
-    <header class="project-head">
+    <header class="project-head" id="project-head">
       <div>
         <p class="context">第 1 阶段</p>
         <h1 id="report-title">公开 PU 数据冻结预检</h1>
@@ -46,8 +46,22 @@
     <template id="task-template">
       <article class="task">
         <header class="task-head">
-          <h2 data-task-title></h2>
+          <p class="context" data-task-context hidden></p>
+          <div class="task-heading">
+            <h2 data-task-title></h2>
+            <span class="tag" data-task-status hidden></span>
+          </div>
           <p class="muted" data-task-subtitle></p>
+          <section class="task-summary" aria-label="预检状态摘要" data-task-summary hidden>
+            <div class="summary-metrics" data-summary-metrics></div>
+            <div class="summary-footer">
+              <a class="summary-leakage" data-summary-leakage hidden></a>
+              <div class="summary-actions" data-task-actions>
+                <a class="action summary-primary" href="/stage2" data-summary-next>进入模块接入与运行</a>
+                <a class="action" href="/api/workbench/synthetic-source" download data-summary-source>下载模拟原始数据</a>
+              </div>
+            </div>
+          </section>
           <nav class="task-nav" data-task-nav aria-label="任务内容"></nav>
         </header>
         <section class="layout" data-section="flow" aria-label="建模流程">

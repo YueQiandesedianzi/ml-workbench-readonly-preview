@@ -356,16 +356,65 @@ function showWorkflow(task, report, article) {
   inspect(0);
 }
 
-function renderTask(task, report, index) {
+function renderSyntheticSummary(article, task, status, ready) {
+  const context = article.querySelector("[data-task-context]");
+  context.textContent = "第 1 阶段 · 模拟数据预检";
+  context.hidden = false;
+  badge(article.querySelector("[data-task-status]"), status);
+
+  const missing = (task.data_quality ?? []).filter((item) =>
+    item.code === "missing_values" && task.features?.includes(item.column) && item.count > 0);
+  const onlyMissing = missing.length === 1 ? missing[0] : null;
+  const missingLabel = onlyMissing?.column === "cure_temp_c" ? "条温度缺失"
+    : onlyMissing ? `条 ${onlyMissing.column} 缺失` : "项特征有缺失";
+  const items = [
+    [task.rows, "条测量", "features"],
+    [task.duplicates?.group_count, "个配方", "duplicates"],
+    [Array.isArray(task.data_quality) ? (onlyMissing?.count ?? missing.length) : null, missingLabel, "features"],
+    [task.freeze?.crossing_groups, "个跨分区组", "freeze"],
+  ];
+  article.querySelector("[data-summary-metrics]").replaceChildren(...items
+    .filter(([value]) => Number.isFinite(value))
+    .map(([value, label, panelId]) => {
+      const link = anchor("", `${article.id}-${panelId}`);
+      link.className = "summary-metric";
+      link.append(element("strong", count(value), "summary-value"), element("span", label, "summary-label"));
+      return link;
+    }));
+
+  const leakage = article.querySelector("[data-summary-leakage]");
+  const excludedCopy = task.leakage?.excluded?.some(({ column }) => column === "post_test_strength_copy_mpa")
+    && task.leakage?.checks?.some((check) => check.label === "后测字段排除" && check.status === "pass");
+  leakage.href = `#${article.id}-leakage`;
+  leakage.textContent = excludedCopy ? "已排除后测强度副本" : "查看标签泄漏检查";
+  leakage.hidden = false;
+
+  const next = article.querySelector("[data-summary-next]");
+  next.href = ready ? "/stage2" : `#${article.id}-data`;
+  next.textContent = ready ? "进入模块接入与运行" : "查看预检明细";
+  article.querySelector("[data-summary-source]").hidden = task.source?.path !== "sources/synthetic_pu_tensile.csv";
+  article.querySelector("[data-task-summary]").hidden = false;
+}
+
+function renderTask(task, report, index, { syntheticLanding, ready }) {
   const article = byId("task-template").content.firstElementChild.cloneNode(true);
   article.id = `task-${index + 1}`;
-  const title = article.querySelector("[data-task-title]");
+  let title = article.querySelector("[data-task-title]");
+  if (syntheticLanding) {
+    const mainTitle = element("h1");
+    mainTitle.dataset.taskTitle = "";
+    title.replaceWith(mainTitle);
+    title = mainTitle;
+    article.classList.add("synthetic-task");
+  }
   title.id = `${article.id}-title`;
   title.textContent = task.title;
   article.setAttribute("aria-labelledby", title.id);
   article.tabIndex = -1;
   const field = task.task_type === "regression" ? "目标列" : "标签列";
-  const detail = [`${field} ${targetName(task)}`, `${count(task.rows)} 行`, `${count(task.feature_count)} 个输入特征`];
+  const detail = [`${field} ${targetName(task)}`];
+  if (!syntheticLanding) detail.push(`${count(task.rows)} 行`);
+  detail.push(`${count(task.feature_count)} 个输入特征`);
   if (task.labels?.length) detail.push(`标签 ${task.labels.join("、")}`);
   article.querySelector("[data-task-subtitle]").textContent = detail.join("  ·  ");
   const navigation = article.querySelector("[data-task-nav]");
@@ -377,25 +426,38 @@ function renderTask(task, report, index) {
     return anchor(label, target.id);
   }));
   showWorkflow(task, report, article);
-  article.querySelector("[data-feature-panel]").append(featuresPanel(task));
-  article.querySelector("[data-audit-panel]").append(leakagePanel(task), duplicatePanel(task));
+  const features = featuresPanel(task);
+  const leakage = leakagePanel(task);
+  const duplicates = duplicatePanel(task);
+  const freeze = freezePanel(task);
+  article.querySelector("[data-feature-panel]").append(features);
+  article.querySelector("[data-audit-panel]").append(leakage, duplicates);
   article.querySelector("[data-distribution-panel]").append(distributionPanel(task));
-  article.querySelector("[data-freeze-panel]").append(freezePanel(task));
+  article.querySelector("[data-freeze-panel]").append(freeze);
   article.querySelector("[data-source-panel]").append(sourcePanel(task));
+  if (syntheticLanding) {
+    for (const [key, target] of Object.entries({ features, leakage, duplicates, freeze })) {
+      target.id = `${article.id}-${key}`;
+      target.tabIndex = -1;
+    }
+    renderSyntheticSummary(article, task, ready ? "synthetic_ready" : (report.status ?? "awaiting_review"), ready);
+  }
   return article;
 }
 
 function showReport(report, acceptance) {
   const tasks = report.tasks;
   const synthetic = report.data_kind === "synthetic";
+  const syntheticLanding = synthetic && tasks.length === 1;
   const ready = acceptance?.status === "accepted" || report.status === "accepted";
   if (ready) report = { ...report, status: synthetic ? "synthetic_ready" : "accepted" };
   byId("report-title").textContent = synthetic ? "PU 模拟数据冻结预检" : "公开 PU 数据冻结预检";
   document.title = synthetic ? "模拟数据冻结预检 · 机器学习建模工作台" : "冻结预检 · 机器学习建模工作台";
-  byId("project-actions").hidden = !synthetic && !ready;
+  byId("project-head").hidden = syntheticLanding;
+  byId("project-actions").hidden = syntheticLanding || (!synthetic && !ready);
   byId("synthetic-source").hidden = !synthetic;
   byId("stage2-link").hidden = !ready;
-  badge(byId("status"), report.status ?? "awaiting_review");
+  badge(byId("status"), syntheticLanding ? null : report.status ?? "awaiting_review");
   const sourceCount = new Set(tasks.map((task) => task.source?.filename).filter(Boolean)).size;
   const sourceType = synthetic ? "模拟 PU 表格" : "公开 PU 表格";
   const summary = [`${tasks.length} 项任务`, sourceCount && `${sourceCount} 份${sourceType}`];
@@ -403,8 +465,10 @@ function showReport(report, acceptance) {
   byId("overview").textContent = summary.filter(Boolean).join("  ·  ");
   const notes = Array.isArray(report.notes) ? report.notes : [];
   byId("notes-list").replaceChildren(...notes.map((note) => element("li", note)));
-  const articles = tasks.map((task, index) => renderTask(task, report, index));
-  byId("task-directory").replaceChildren(...articles.map((article, index) => anchor(tasks[index].title, article.id)));
+  const articles = tasks.map((task, index) => renderTask(task, report, index, { syntheticLanding, ready }));
+  const directory = byId("task-directory");
+  directory.hidden = syntheticLanding;
+  directory.replaceChildren(...articles.map((article, index) => anchor(tasks[index].title, article.id)));
   byId("task-list").replaceChildren(...articles);
   byId("load-state").hidden = true;
   byId("report").hidden = false;
