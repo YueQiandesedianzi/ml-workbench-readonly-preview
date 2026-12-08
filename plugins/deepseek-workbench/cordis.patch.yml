@@ -11,3 +11,4 @@
         # 可选：明确指定公开 PU 冻结报告和第 2 阶段验收状态目录。
         preflightReport: ''
         stage2State: ''
+        enableModuleActions: false

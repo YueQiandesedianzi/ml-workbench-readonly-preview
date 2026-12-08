@@ -89,14 +89,28 @@ test('DSH selection uses the frozen task and its position in the full preflight'
     approved_at: '2026-12-08T14:08:54+00:00',
   }))
   const routes = new Map()
-  apply({
+  const ownerRoutes = new Map()
+  const calls = []
+  const context = {
     effect: (register) => register(),
-    webServer: { register: ({ path, resource }) => routes.set(path, resource) },
+    inject(services, setup) {
+      assert.deepEqual(services, ['connection'])
+      setup(this)
+    },
+    webServer: { protocol: 'http:', register: ({ path, resource }) => routes.set(path, resource) },
+    connection: { fetch: { register: (route) => ownerRoutes.set(route.path, route) } },
     subprocess: {
       resolveExecutable: async () => 'python',
-      spawn: () => ({ done: Promise.resolve({ exitCode: 0 }), stdout: ['{"ok":true,"projects":[]}'] }),
+      spawn(options) {
+        calls.push(options)
+        const payload = options.argv.includes('--operation')
+          ? { ok: true, status: 200, body: { accepted: true } }
+          : { ok: true, projects: [] }
+        return { done: Promise.resolve({ exitCode: 0 }), stdout: [JSON.stringify(payload)] }
+      },
     },
-  }, { preflightReport, stage2State: root })
+  }
+  apply(context, { preflightReport, stage2State: root, enableModuleActions: true })
   const path = '/_dsh/ml-workbench/stage2'
   const view = (query) => routes.get(path)(new Request(`http://localhost${path}${query}`, { headers: { host: 'localhost' } }))
 
@@ -105,7 +119,29 @@ test('DSH selection uses the frozen task and its position in the full preflight'
   const html = await selected.text()
   assert.match(html, /<option value="density" selected>/)
   assert.match(html, /href="\/_dsh\/ml-workbench\/preflight#task-2"/)
+  assert.match(html, /href="\/_dsh\/ml-workbench\/modules\?task=density"/)
   assert.doesNotMatch(html, /<option value="blocked"/)
   assert.equal((await view('?task=blocked')).status, 404)
   assert.equal((await view('?task=density&task=density')).status, 400)
+
+  const validatePath = '/api/ml-workbench/stage2/validate'
+  const route = ownerRoutes.get(validatePath)
+  assert.deepEqual(route.methods, ['POST'])
+  assert.equal(route.requestBody, 'streaming')
+  const ownerRequest = (origin, body, search = '') => new Request(`http://dsh.internal${validatePath}${search}`, {
+    method: 'POST', headers: {
+      host: '127.0.0.1:8781', origin, 'sec-fetch-site': 'same-origin', 'content-type': 'application/json',
+    }, body,
+  })
+  const input = JSON.stringify({ draft_id: 'tested-module' })
+  const callCount = calls.length
+  assert.equal((await route.fetch(ownerRequest('null', input))).status, 403)
+  assert.equal((await route.fetch(ownerRequest('http://127.0.0.1:8780', input))).status, 403)
+  assert.equal((await route.fetch(ownerRequest('http://127.0.0.1:8781', '[]'))).status, 400)
+  assert.equal((await route.fetch(ownerRequest('http://127.0.0.1:8781', input, '?operation=run'))).status, 405)
+  assert.equal((await route.fetch(ownerRequest('http://127.0.0.1:8781', 'x'.repeat(512 * 1024 + 1)))).status, 413)
+  assert.equal(calls.length, callCount)
+  assert.equal((await route.fetch(ownerRequest('http://127.0.0.1:8781', input))).status, 200)
+  assert.deepEqual(calls.at(-1).stdio.stdin, { data: input })
+  assert.equal(calls.at(-1).argv.at(-1), 'validate')
 })

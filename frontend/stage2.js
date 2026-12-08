@@ -1,8 +1,9 @@
 "use strict";
 
-const endpoint = "/api/workbench/stage2";
 const maxSourceSize = 64 * 1024;
 const byId = (id) => document.getElementById(id);
+const endpoint = document.querySelector('meta[name="workbench-stage2-api"]')?.content || "/api/workbench/stage2";
+const roundsPath = byId("open-rounds").getAttribute("href");
 const displayNumber = new Intl.NumberFormat("zh-CN", { maximumSignificantDigits: 6 });
 const state = {
   ready: false,
@@ -23,10 +24,14 @@ async function request(path = "", body) {
   if (body !== undefined) {
     options.method = "POST";
     options.headers = { "Content-Type": "application/json" };
+    options.referrerPolicy = "same-origin";
     options.body = JSON.stringify(body);
   }
   const response = await fetch(endpoint + path, options);
-  const payload = await response.json();
+  const payload = await response.json().catch(() => ({}));
+  if (response.status === 401 || response.status === 403) {
+    throw new Error(payload.error || "模块工作区需要已登录的本地 DSH 所有者会话。");
+  }
   if (!response.ok || payload.error) throw new Error(payload.error || "请求失败，请重试。");
   return payload;
 }
@@ -301,7 +306,7 @@ function renderResult() {
   const branch = byId("open-rounds");
   container.replaceChildren();
   facts.hidden = !run;
-  branch.hidden = !run;
+  branch.hidden = !run || !roundsPath;
   if (!run) {
     byId("results-note").textContent = "暂无运行记录。";
     container.hidden = true;
@@ -310,7 +315,7 @@ function renderResult() {
   const task = state.tasks.find(({ id }) => id === run.task_id);
   const module = state.modules.find(({ id }) => id === run.module_id);
   const preprocess = state.modules.find(({ id }) => id === run.preprocessing_id);
-  branch.href = `/stage3?parent=${encodeURIComponent(run.id)}#new-branch`;
+  if (roundsPath) branch.href = `${roundsPath}?parent=${encodeURIComponent(run.id)}#new-branch`;
   byId("results-note").textContent = "折外和开发验证结果。";
   factList(facts, [
     ["运行编号", run.id, true],

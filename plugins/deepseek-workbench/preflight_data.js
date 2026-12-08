@@ -83,11 +83,17 @@ async function readApproval(directory) {
   }
 }
 
-export async function loadPublicPreflight({ preflightReport, projectsRoot, stage2State }) {
+export function stage2Paths({ preflightReport, projectsRoot, stage2State }) {
   const projects = projectsRoot && isAbsolute(projectsRoot) ? projectsRoot : null
-  const reportPath = preflightReport || (projects && resolve(projects, '..', 'preflight.json'))
+  return {
+    reportPath: preflightReport || (projects && resolve(projects, '..', 'preflight.json')),
+    approvalDirectory: stage2State || (projects && resolve(projects, '..', '..', 'stage2')),
+  }
+}
+
+export async function loadPublicPreflight(settings) {
+  const { reportPath, approvalDirectory } = stage2Paths(settings)
   if (!reportPath) return { configured: false, ready: false, message: '请在 DSH 插件设置中配置公开 PU 冻结预检报告。' }
-  const approvalDirectory = stage2State || (projects && resolve(projects, '..', '..', 'stage2'))
   try {
     const [{ document, payload }, approval] = await Promise.all([
       readJson(reportPath, 4 * 1024 * 1024),

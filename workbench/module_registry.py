@@ -259,6 +259,41 @@ class ModuleRegistry:
         self.root = Path(root).resolve()
         self.git_dir = self.root / "modules.git"
 
+    @contextmanager
+    def _mutation_lock(self):
+        with LOCK:
+            try:
+                handle = (self.root / "mutation.lock").open("a+b")
+            except FileNotFoundError as exc:
+                raise _error("找不到此草稿或已收录模块") from exc
+            with handle:
+                handle.seek(0)
+                if os.name == "nt":
+                    import msvcrt
+
+                    def acquire():
+                        msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+
+                    def release():
+                        handle.seek(0)
+                        msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+                else:
+                    import fcntl
+
+                    def acquire():
+                        fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+                    def release():
+                        fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+                try:
+                    acquire()
+                except OSError as exc:
+                    raise _error("另一个进程正在校验或收录模块，请稍后重试") from exc
+                try:
+                    yield
+                finally:
+                    release()
+
     @staticmethod
     def template(task_type: str) -> dict:
         if not isinstance(task_type, str) or task_type not in TEMPLATE_CONFIGS:
@@ -325,7 +360,7 @@ class ModuleRegistry:
         return [draft for draft in self._list("drafts") if draft["status"] != "registered"]
 
     def validate(self, draft_id: str, params: dict | None = None) -> dict:
-        with LOCK:
+        with self._mutation_lock():
             draft = self.get_draft(draft_id)
             if draft["status"] == "registered":
                 raise _error("已收录的模块可在轮次中调整参数")
@@ -378,7 +413,7 @@ class ModuleRegistry:
         raise _error("本地 Git 正在处理其他模块，请重新确认当前草稿")
 
     def confirm(self, draft_id: str, *, validation_id: str | None = None) -> dict:
-        with LOCK:
+        with self._mutation_lock():
             draft = self._read("drafts", draft_id)
             if draft["status"] == "registered":
                 return self.get_module(draft["module_id"])

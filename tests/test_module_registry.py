@@ -2,6 +2,8 @@
 from importlib.util import find_spec
 from pathlib import Path
 import shutil
+import subprocess
+import sys
 from tempfile import TemporaryDirectory
 from unittest import TestCase, skipUnless
 from unittest.mock import patch
@@ -33,6 +35,42 @@ class ModuleRegistryTests(TestCase):
         self.assertEqual([item["status"] for item in rejected["checks"]], ["fail"])
         with self.assertRaises(RegistryError):
             self.registry.confirm(draft["id"])
+        self.assertFalse((self.root / "modules.git").exists())
+
+    def test_concurrent_process_cannot_confirm_or_validate_a_draft_during_validation(self):
+        draft = self.upload_template("regression")
+        with patch("workbench.module_registry._attempt_smoke", return_value="smoke passed"):
+            original = self.registry.validate(draft["id"])
+        validate = """\
+import sys
+from unittest.mock import patch
+from workbench.module_registry import ModuleRegistry
+
+def smoke(*args):
+    print("checking", flush=True)
+    sys.stdin.readline()
+    return "smoke passed"
+
+with patch("workbench.module_registry._attempt_smoke", side_effect=smoke):
+    ModuleRegistry(sys.argv[1]).validate(sys.argv[2], {"alpha": 2.0})
+"""
+        with subprocess.Popen(
+            [sys.executable, "-B", "-c", validate, str(self.root), draft["id"]],
+            cwd=Path(__file__).resolve().parents[1],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        ) as worker:
+            try:
+                self.assertEqual(worker.stdout.readline().strip(), "checking")
+                with self.assertRaisesRegex(RegistryError, "另一个进程"):
+                    self.registry.confirm(draft["id"], validation_id=original["validation_id"])
+                with self.assertRaisesRegex(RegistryError, "另一个进程"):
+                    self.registry.validate(draft["id"], {"alpha": 3.0})
+            finally:
+                _, errors = worker.communicate("\n", timeout=10)
+            self.assertEqual(worker.returncode, 0, errors)
+        self.assertEqual(self.registry.get_draft(draft["id"])["params"], {"alpha": 2.0})
+        with self.assertRaisesRegex(RegistryError, "校验结果已变化"):
+            self.registry.confirm(draft["id"], validation_id=original["validation_id"])
         self.assertFalse((self.root / "modules.git").exists())
 
     @skipUnless(find_spec("sklearn"), "需要 scikit-learn 用于小样本试跑")

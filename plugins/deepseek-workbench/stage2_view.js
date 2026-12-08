@@ -33,7 +33,7 @@ function renderRow({ task, run }) {
   ].join('')
 }
 
-function renderTaskPicker(tasks, selectedTask, preflightIndex) {
+function renderTaskPicker(tasks, selectedTask, preflightIndex, enableModuleActions) {
   if (!tasks.length) return ''
   const anchor = preflightIndex < 0 ? '' : '#task-' + (preflightIndex + 1)
   const options = tasks.map((task) => {
@@ -56,12 +56,17 @@ function renderTaskPicker(tasks, selectedTask, preflightIndex) {
     '<button type="submit">查看结果</button>',
     '</form>',
     facts,
+    '<nav class="task-links" aria-label="任务入口">',
+    selectedTask && enableModuleActions
+      ? '<a class="module-link" href="/_dsh/ml-workbench/modules?task=' + encodeURIComponent(selectedTask.id) + '">进入模块接入与运行</a>'
+      : '',
     '<a href="/_dsh/ml-workbench/preflight' + anchor + '">返回冻结预检</a>',
+    '</nav>',
     '</section>',
   ].join('')
 }
 
-export function renderStage2(projection, { tasks = [], selectedTask = null, preflightIndex = -1 } = {}) {
+export function renderStage2(projection, { tasks = [], selectedTask = null, preflightIndex = -1, enableModuleActions = false } = {}) {
   const projects = Array.isArray(projection?.projects) ? projection.projects : []
   const protocol = selectedTask?.freeze?.protocol_id
   const rows = projects.flatMap((project) => {
@@ -90,6 +95,9 @@ export function renderStage2(projection, { tasks = [], selectedTask = null, pref
     'select,button{font:inherit;min-height:38px;padding:5px 10px;border:1px solid #a6b9ad;border-radius:6px;background:#fffefa;color:inherit}',
     'select{max-width:100%}button{cursor:pointer;background:#235e4c;color:#fff;border-color:#235e4c}',
     'a{display:inline-block;margin-top:12px;color:#235e4c;text-underline-offset:3px}',
+    '.task-links{display:flex;flex-wrap:wrap;align-items:center;gap:0 16px}',
+    '.module-link{padding:6px 10px;border:1px solid #235e4c;border-radius:6px;font-size:.9rem;font-weight:600;text-decoration:none}',
+    '.module-link:hover{background:#eaf0e8}',
     '.task-facts{margin:12px 0 0;font-size:14px}.task-facts div{display:flex;gap:6px}.task-facts dt{color:#495d54}.task-facts dd{margin:0}',
     '.empty,.table-scroll{background:#fffefa;border:1px solid #dce3db;border-radius:10px}',
     '.empty{padding:20px}.table-scroll{overflow-x:auto}table{width:100%;border-collapse:collapse;text-align:left}',
@@ -101,7 +109,7 @@ export function renderStage2(projection, { tasks = [], selectedTask = null, pref
     '.verified{background:#e3efe4;color:#175c32}.pending{background:#f6ecd7;color:#785713}',
     '</style></head><body><main><h1>DSH · PU 冻结任务运行</h1>',
     '<p>第 2 阶段折外与开发验证结果。最终测试集仍封存。</p>',
-    renderTaskPicker(tasks, selectedTask, preflightIndex),
+    renderTaskPicker(tasks, selectedTask, preflightIndex, enableModuleActions),
     results, '</main></body></html>',
   ].join('')
 }
