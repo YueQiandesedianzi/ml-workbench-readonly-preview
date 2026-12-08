@@ -31,6 +31,7 @@ WORKSPACE = FRONTEND.parent
 SESSIONS = FRONTEND / "sessions"
 PROJECTS = []
 WORKBENCH_PROJECT: Path | None = None
+PREFLIGHT_REPORT: Path | None = None
 COMPARISON_FILE = "comparison.json"
 REPRODUCTION_FILE = "pu-viscosity-repro.zip"
 REPRODUCTION_MODULE = "workbench/algorithms/random_forest.py"
@@ -42,6 +43,7 @@ REPRODUCTION_MODULES = {
 }
 WORKBENCH_ROUTES = {
     "/api/workbench/comparison": "comparison",
+    "/api/workbench/preflight": "preflight",
     f"/api/workbench/{REPRODUCTION_FILE}": "archive",
     "/api/workbench/module-source": "source",
 }
@@ -348,6 +350,19 @@ def _workbench_comparison(root: Path) -> dict:
     return document
 
 
+def _workbench_preflight(path: Path) -> dict:
+    """Read the configured summary. The request never supplies a file path."""
+    if path.resolve(strict=True) != path or not path.is_file():
+        raise FileNotFoundError(path.name)
+    document = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(document, dict) or document.get("schema_version") != 1:
+        raise ValueError("unsupported preflight report")
+    tasks = document.get("tasks")
+    if not isinstance(tasks, list) or not all(isinstance(task, dict) for task in tasks):
+        raise ValueError("invalid preflight tasks")
+    return document
+
+
 def _workbench_module_source(comparison: dict, archive_bytes: bytes, round_id: str | None = None) -> dict:
     records = set()
     for run in comparison["runs"]:
@@ -403,7 +418,9 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, (FRONTEND / "index.html").read_bytes(), "text/html; charset=utf-8")
         if path == "/viscosity":
             return self._send(200, (FRONTEND / "viscosity.html").read_bytes(), "text/html; charset=utf-8")
-        if path in ("/app.js", "/styles.css", "/viscosity.js", "/viscosity.css"):
+        if path == "/preflight":
+            return self._send(200, (FRONTEND / "preflight.html").read_bytes(), "text/html; charset=utf-8")
+        if path in ("/app.js", "/styles.css", "/viscosity.js", "/viscosity.css", "/preflight.js", "/preflight.css"):
             ctype = "application/javascript; charset=utf-8" if path.endswith(".js") else "text/css; charset=utf-8"
             return self._send(200, (FRONTEND / path.lstrip("/")).read_bytes(), ctype)
         if path in WORKBENCH_ROUTES:
@@ -517,6 +534,16 @@ class Handler(BaseHTTPRequestHandler):
             or self.headers.get("Sec-Fetch-Site") not in (None, "none", "same-origin")
         ):
             return respond(403, {"error": "工作台交付物仅向本机同源页面开放。"})
+        if artifact == "preflight":
+            if PREFLIGHT_REPORT is None:
+                return respond(200, {"configured": False, "ready": False, "message": "使用 --preflight-report 指定冻结预检报告。"})
+            try:
+                report = _workbench_preflight(PREFLIGHT_REPORT)
+            except FileNotFoundError:
+                return respond(200, {"configured": True, "ready": False, "message": "冻结预检报告尚待生成。"})
+            except (OSError, ValueError, RuntimeError):
+                return respond(503, {"error": "冻结预检报告读取失败。请检查文件及格式版本。"})
+            return respond(200, {"configured": True, "ready": True, "report": report})
         if WORKBENCH_PROJECT is None:
             if artifact != "comparison":
                 return respond(404, {"error": "尚未配置工作台项目。"})
@@ -640,6 +667,12 @@ if __name__ == "__main__":
             elif item.startswith("--workbench-project=") and item.split("=", 1)[1]:
                 WORKBENCH_PROJECT = Path(item.split("=", 1)[1]).resolve()
                 index += 1
+            elif item == "--preflight-report" and index + 1 < len(argv):
+                PREFLIGHT_REPORT = Path(argv[index + 1]).resolve()
+                index += 2
+            elif item.startswith("--preflight-report=") and item.split("=", 1)[1]:
+                PREFLIGHT_REPORT = Path(item.split("=", 1)[1]).resolve()
+                index += 1
             elif item in ("--port", "-p") and index + 1 < len(argv):
                 port = int(argv[index + 1])
                 index += 2
@@ -647,7 +680,7 @@ if __name__ == "__main__":
                 port = int(item)
                 index += 1
             elif item in ("-h", "--help"):
-                print("用法: python frontend/server.py [端口] [--project <MMS 项目目录>]... [--workbench-project <工作台项目目录>]")
+                print("用法: python frontend/server.py [端口] [--project <MMS 项目目录>]... [--workbench-project <工作台项目目录>] [--preflight-report <报告 JSON>]")
                 raise SystemExit(0)
             else:
                 raise SystemExit(f"未知参数：{item}")
@@ -660,4 +693,6 @@ if __name__ == "__main__":
             print("MMS 项目视图：" + "；".join(Path(p).name for p in projects), flush=True)
         if WORKBENCH_PROJECT is not None:
             print(f"PU 黏度对比：http://127.0.0.1:{port}/viscosity", flush=True)
+        if PREFLIGHT_REPORT is not None:
+            print(f"PU 数据冻结预检：http://127.0.0.1:{port}/preflight", flush=True)
         ThreadingHTTPServer(("127.0.0.1", port), Handler).serve_forever()

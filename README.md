@@ -59,6 +59,20 @@ Andrade 两轮共用冻结划分。第 4 轮每折用训练配方的五个登记
 运行 `python -m workbench.pu_viscosity diagnose-andrade --project <项目路径> --source-dir workbooks`，
 可在总图标出第 4、5 轮折外平方误差变化最大的配方，并检查 A/B 拟合与 GPR 预测的影响。诊断沿用已登记轮次与冻结划分。
 
+### 预检三个公开 PU 表格任务
+
+将两份固定版本的作者 CSV 与相应的 `source-manifest.json` 放在同一个来源目录。
+预检生成三个独立项目及一个报告，登记 `Tg`、`Density_Level` 和 `Quadrant`。分类按选用输入分组后分层，
+每个内折及外层角色均检查类别覆盖。报告列出排除项、重复分组和实际各折分布，供训练前验收。
+
+```text
+python -m workbench.public_pu_preflight --source-dir <来源目录> --output-dir <新建的验收目录>
+python frontend/server.py 8770 --preflight-report <验收目录>/preflight.json
+```
+
+打开[PU 数据冻结预检](http://127.0.0.1:8770/preflight)。报告引用每项任务的协议与 `split_assignments.csv`，
+并按 SHA-256 验证来源文件。公开表按相同输入查重，实际配方分组可以沿用另一个已有组号的项目。
+
 ---
 
 ## 这是什么，不是什么

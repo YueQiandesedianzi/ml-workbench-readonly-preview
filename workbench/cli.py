@@ -55,13 +55,15 @@ def build_parser() -> argparse.ArgumentParser:
     register.add_argument("--csv", required=True)
     register.add_argument("--target", required=True)
     register.add_argument("--role", action="append", default=[], help="列=角色，可重复")
+    register.add_argument("--task-type", choices=core.TASK_TYPES, default="regression")
+    register.add_argument("--categorical", action="append", default=[], help="指定类别特征列，可重复")
 
-    freeze = sub.add_parser("split.freeze", help="冻结 IID 或分组切分")
+    freeze = sub.add_parser("split.freeze", help="冻结 IID、分组或分类分组分层切分")
     freeze.add_argument("--project", required=True)
     freeze.add_argument("--dataset", required=True)
     freeze.add_argument("--contract", default="pending",
                         help="关联的合同 ID；合同通常在切分之后提出，可留默认值 pending")
-    freeze.add_argument("--strategy", choices=["iid", "group"], required=True)
+    freeze.add_argument("--strategy", choices=["iid", "group", "stratified_group"], required=True)
     freeze.add_argument("--seed", type=int, default=42)
     freeze.add_argument("--folds", type=int, default=5)
     freeze.add_argument("--dev-ratio", type=float, default=0.2)
@@ -146,8 +148,10 @@ def main(argv: list[str] | None = None) -> int:
             project = core.open_project(args.project)
             roles = _roles(args.role)
             roles[args.target] = core.ROLE_TARGET
-            record = core.register_dataset(project, args.csv, roles)
-            _print({key: record[key] for key in ("dataset_id", "row_count", "target", "sha256", "roles")})
+            record = core.register_dataset(project, args.csv, roles, task_type=args.task_type,
+                                           categorical=tuple(args.categorical))
+            keys = ("dataset_id", "row_count", "target", "sha256", "roles", "task_type", "target_labels")
+            _print({key: record[key] for key in keys if key in record})
             if record["quality"]:
                 print("质量问题：", file=sys.stderr)
                 for item in record["quality"]:
