@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f7f7f2">
+  <title>模块接入与运行 · 机器学习建模工作台</title>
+  <link rel="stylesheet" href="/workbench-shell.css">
+  <link rel="stylesheet" href="/stage2.css">
+  <script src="/stage2.js" defer></script>
+</head>
+<body>
+  <header class="mast">
+    <div class="wrap mast-inner">
+      <div class="brand">机器学习建模探索工作台</div>
+      <a href="/preflight">冻结预检</a>
+    </div>
+  </header>
+  <main class="wrap">
+    <header class="project-head">
+      <div>
+        <p class="context">第 2 阶段</p>
+        <h1>模块接入与运行</h1>
+        <p class="muted">在网页验证并收录算法和预处理模块，再按冻结划分运行公开 PU 任务。</p>
+      </div>
+    </header>
+    <nav class="stage2-nav" aria-label="阶段流程">
+      <ol>
+        <li><a href="#upload">导入源码</a></li>
+        <li><a href="#review">校验与收录</a></li>
+        <li><a href="#run">冻结任务运行</a></li>
+        <li><a href="#results">运行结果</a></li>
+      </ol>
+    </nav>
+
+    <div id="stage2-load" class="workspace-notice" hidden>
+      <p id="workspace-note" role="status">正在读取模板、草稿和冻结任务…</p>
+      <button type="button" class="action" id="retry-load" hidden>重新读取</button>
+    </div>
+
+    <div class="workspace-sections" id="stage2-sections">
+      <section id="upload" class="layout stage2-section" aria-label="导入源码">
+        <div class="panel">
+          <h2>导入源码</h2>
+          <form id="upload-form">
+            <fieldset id="upload-fields" disabled>
+              <label for="upload-kind">模块类型<select id="upload-kind" name="task_type" aria-describedby="task-kind-hint">
+                <option value="regression">回归算法</option>
+                <option value="classification">分类算法</option>
+                <option value="preprocessing">预处理</option>
+              </select></label>
+              <p id="task-kind-hint" class="field-hint">网页导入支持按模板声明的 scikit-learn 构造器。</p>
+              <label for="module-name">模块名称<input id="module-name" name="name" maxlength="80" placeholder="例如岭回归"></label>
+              <label for="module-file">Python 文件<input id="module-file" name="file" type="file" accept=".py,text/x-python"></label>
+              <p class="field-hint">UTF-8 编码的 .py 文件，最大 64 KiB。</p>
+              <div class="form-actions"><button type="submit" class="primary" id="save-draft" disabled>保存草稿</button></div>
+            </fieldset>
+          </form>
+          <p id="upload-message" class="feedback" role="status" aria-live="polite"></p>
+        </div>
+        <aside class="panel source-panel" aria-labelledby="source-title">
+          <div class="panel-head">
+            <div><h2 id="source-title">源码与模板</h2><p class="muted" id="source-caption">请选择适用任务。</p></div>
+            <button class="action" type="button" id="download-template" disabled>下载模板</button>
+          </div>
+          <div class="source-controls" role="group" aria-label="源码切换">
+            <button class="action" type="button" id="show-template" aria-pressed="true" disabled>稳定模板</button>
+            <button class="action" type="button" id="show-source" aria-pressed="false" disabled>上传源码</button>
+          </div>
+          <p id="template-constructors" class="field-hint" hidden></p>
+          <p class="field-hint" id="template-defaults" hidden>模板默认参数 <code id="template-param-values"></code></p>
+          <pre class="source-code" tabindex="0" aria-label="Python 源码"><code id="preview-code">正在读取模板…</code></pre>
+        </aside>
+      </section>
+
+      <section id="review" class="layout stage2-section" aria-label="校验与收录">
+        <div class="panel">
+          <h2>校验与收录</h2>
+          <form id="review-form">
+            <fieldset id="review-fields" disabled>
+              <label for="draft-select">导入草稿<select id="draft-select" name="draft_id"></select></label>
+              <label for="draft-params">模块参数<textarea id="draft-params" name="params" rows="5" spellcheck="false" aria-describedby="draft-params-hint">{}</textarea></label>
+              <p id="draft-params-hint" class="field-hint">使用 JSON 对象填写参数，留空使用模块默认值。</p>
+              <div class="form-actions">
+                <button class="action" type="submit" id="validate-draft" disabled>检查模板并试跑</button>
+                <button class="primary" type="button" id="confirm-draft" disabled>确认收录并提交 Git</button>
+              </div>
+            </fieldset>
+          </form>
+          <p id="review-message" class="feedback" role="status" aria-live="polite"></p>
+        </div>
+        <aside class="panel" aria-labelledby="checks-title">
+          <h2 id="checks-title">校验记录</h2>
+          <p class="muted" id="checks-note">保存草稿后可检查模板，并使用独立小样本试跑。</p>
+          <ul id="checks-list" class="checks-list" hidden></ul>
+        </aside>
+      </section>
+
+      <section id="run" class="layout stage2-section" aria-label="冻结任务运行">
+        <div class="panel">
+          <h2>冻结任务运行</h2>
+          <form id="run-form">
+            <fieldset id="run-fields" disabled>
+              <label for="task-select">冻结任务<select id="task-select" name="task_id"></select></label>
+              <label for="module-select">已收录算法<select id="module-select" name="module_id"></select></label>
+              <label for="preprocessing-select">预处理<select id="preprocessing-select" name="preprocessing_id"></select></label>
+              <label for="run-params">本次运行参数<textarea id="run-params" name="params" rows="5" spellcheck="false" aria-describedby="run-params-hint">{}</textarea></label>
+              <label for="preprocessing-params" id="preprocessing-params-field" hidden>预处理参数<textarea id="preprocessing-params" name="preprocessing_params" rows="4" spellcheck="false">{}</textarea></label>
+              <p class="field-hint" id="run-params-hint">本次参数保存在运行配置中，封存测试集保留到最终评估。</p>
+              <div class="form-actions"><button class="primary" type="submit" id="start-run" disabled>运行并记录结果</button></div>
+            </fieldset>
+          </form>
+          <p id="run-message" class="feedback" role="status" aria-live="polite"></p>
+        </div>
+        <aside class="panel" aria-labelledby="run-setup-title">
+          <h2 id="run-setup-title">运行配置</h2>
+          <dl class="stage2-facts" id="run-setup"></dl>
+          <details id="registered-source" class="registered-source" hidden>
+            <summary>查看算法源码</summary>
+            <pre class="source-code" tabindex="0" aria-label="已收录 Python 源码"><code id="registered-code"></code></pre>
+          </details>
+          <details id="preprocessing-source" class="registered-source" hidden>
+            <summary>查看预处理源码</summary>
+            <pre class="source-code" tabindex="0" aria-label="已收录预处理 Python 源码"><code id="preprocessing-code"></code></pre>
+          </details>
+        </aside>
+      </section>
+
+      <section id="results" class="stage2-section panel" aria-labelledby="results-title">
+        <div class="panel-head">
+          <div><h2 id="results-title">运行结果</h2><p class="muted" id="results-note">暂无运行记录。</p></div>
+          <label class="result-control" for="run-select" id="run-history" hidden>运行记录<select id="run-select" name="run_id"></select></label>
+        </div>
+        <dl class="stage2-facts result-facts" id="result-facts" hidden></dl>
+        <div id="result-metrics" class="result-metrics" hidden></div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

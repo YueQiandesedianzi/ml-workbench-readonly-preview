@@ -450,13 +450,17 @@ def _stratified_group_split(rows: list[dict], row_ids: list[str], group_column: 
 
 
 def _class_distribution(rows: list[dict], row_ids: list[str], assignment: dict[str, str],
-                        inner: dict[str, int], dataset: dict, folds: int) -> tuple[dict, list[dict]]:
+                        inner: dict[str, int], dataset: dict, folds: int, *,
+                        include_test: bool = True) -> tuple[dict, list[dict]]:
     labels = dataset["target_labels"]
-    support = {role: dict.fromkeys(labels, 0) for role in ("train", "dev", "test")}
+    roles = ("train", "dev", "test") if include_test else ("train", "dev")
+    support = {role: dict.fromkeys(labels, 0) for role in roles}
     held_out = {fold: dict.fromkeys(labels, 0) for fold in range(1, folds + 1)}
     for row, row_id in zip(rows, row_ids):
-        label = row[dataset["target"]]
         role = assignment[row_id]
+        if role not in support:
+            continue
+        label = row[dataset["target"]]
         if label not in support[role]:
             raise WorkbenchError(f"样本 {row_id} 的标签与登记类别不一致", 2)
         support[role][label] += 1
@@ -617,7 +621,7 @@ def load_assignments(project: Project, protocol_id: str) -> dict[str, str]:
 
 
 def load_training_split(project: Project, protocol: dict, dataset: dict,
-                        rows: list[dict]) -> tuple[dict[str, str], dict[str, int]]:
+                        rows: list[dict], *, verify_test_labels: bool = True) -> tuple[dict[str, str], dict[str, int]]:
     """读取已冻结的角色和内折，并验证数据行与分组约束。"""
     if not protocol.get("assignments_sha256"):
         raise WorkbenchError("历史协议未冻结内折，请重新冻结切分并批准新合同", 2)
@@ -653,8 +657,13 @@ def load_training_split(project: Project, protocol: dict, dataset: dict,
     if set(roles.values()) != FOLD_ROLES or set(inner.values()) != set(range(1, protocol["folds"] + 1)):
         raise WorkbenchError("切分分配的外层角色或内折数量和协议不一致", 2)
     if protocol["strategy"] == "stratified_group":
-        distribution, validation_folds = _class_distribution(rows, row_ids, roles, inner, dataset, protocol["folds"])
-        if distribution != protocol.get("class_distribution") or validation_folds != protocol.get("validation_folds"):
+        distribution, validation_folds = _class_distribution(
+            rows, row_ids, roles, inner, dataset, protocol["folds"], include_test=verify_test_labels,
+        )
+        stored_distribution = protocol.get("class_distribution") or {}
+        if not verify_test_labels:
+            stored_distribution = {role: counts for role, counts in stored_distribution.items() if role != "test"}
+        if distribution != stored_distribution or validation_folds != protocol.get("validation_folds"):
             raise WorkbenchError("逐折类别分布和冻结协议不一致", 2)
     return roles, inner
 

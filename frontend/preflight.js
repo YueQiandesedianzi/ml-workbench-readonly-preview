@@ -13,6 +13,7 @@ const sections = [
 ];
 const statuses = {
   awaiting_review: "等待验收",
+  accepted: "已验收",
   pass: "通过",
   warning: "需关注",
   blocked: "待处理",
@@ -299,9 +300,9 @@ function showWorkflow(task, report, article) {
       view: "data", link: "查看特征与排除列",
     },
     {
-      phase: "算法", name: "模型与调参", status: "待验收后开始",
-      description: "模型训练与调参在下一阶段使用当前任务的冻结协议。",
-      fields: [["训练运行", count(report.training_runs)]],
+      phase: "算法", name: "模型与调参", status: report.status === "accepted" ? "可进入第 2 阶段" : "待验收后开始",
+      description: "第 2 阶段的模块运行使用当前任务的冻结协议。",
+      fields: [["预检时的训练运行", count(report.training_runs)]],
     },
     {
       phase: "验证与结论", name: "角色与逐折分布",
@@ -380,12 +381,14 @@ function renderTask(task, report, index) {
   return article;
 }
 
-function showReport(report) {
+function showReport(report, acceptance) {
   const tasks = report.tasks;
+  if (acceptance?.status === "accepted") report = { ...report, status: "accepted" };
+  byId("stage2-link").hidden = report.status !== "accepted";
   badge(byId("status"), report.status ?? "awaiting_review");
   const sourceCount = new Set(tasks.map((task) => task.source?.filename).filter(Boolean)).size;
   const summary = [`${tasks.length} 项任务`, sourceCount && `${sourceCount} 份公开 PU 表格`];
-  if (report.training_runs === 0) summary.push("训练运行 0 次");
+  if (report.training_runs === 0) summary.push("预检时训练 0 次");
   byId("overview").textContent = summary.filter(Boolean).join("  ·  ");
   const notes = Array.isArray(report.notes) ? report.notes : [];
   byId("notes-list").replaceChildren(...notes.map((note) => element("li", note)));
@@ -404,7 +407,7 @@ async function loadReport() {
     const response = await fetch("/api/workbench/preflight", { cache: "no-store" });
     const payload = await response.json();
     if (response.ok && payload.ready && payload.report?.tasks?.length) {
-      showReport(payload.report);
+      showReport(payload.report, payload.acceptance);
       return;
     }
     byId("load-message").textContent = payload.error || payload.message || "报告中尚待登记验收任务。";

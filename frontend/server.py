@@ -6,7 +6,7 @@
   · 静态托管单页前端（index.html / app.js / styles.css）
   · GET  /api/cases            列出六个策展案例
   · GET  /api/case?name=...    回放重建案例视图（仅策展事件）
-  · POST 任意路径             一律返回 405；只读版不暴露重跑或人工写入
+  · --stage2-state            为本机冻结项目开启模块登记与运行
 
 运行：python server.py  （然后浏览器打开 http://127.0.0.1:8000）
 仅依赖 Python 标准库；仅回放随仓库发布的事件快照，不创建会话文件。
@@ -32,6 +32,10 @@ SESSIONS = FRONTEND / "sessions"
 PROJECTS = []
 WORKBENCH_PROJECT: Path | None = None
 PREFLIGHT_REPORT: Path | None = None
+STAGE2 = None
+STAGE2_ENDPOINT = "/api/workbench/stage2"
+STAGE2_ACTIONS = {"drafts", "validate", "confirm", "run"}
+STAGE2_BODY_LIMIT = 512 * 1024
 COMPARISON_FILE = "comparison.json"
 REPRODUCTION_FILE = "pu-viscosity-repro.zip"
 REPRODUCTION_MODULE = "workbench/algorithms/random_forest.py"
@@ -420,12 +424,17 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, (FRONTEND / "viscosity.html").read_bytes(), "text/html; charset=utf-8")
         if path == "/preflight":
             return self._send(200, (FRONTEND / "preflight.html").read_bytes(), "text/html; charset=utf-8")
+        if path == "/stage2":
+            return self._send(200, (FRONTEND / "stage2.html").read_bytes(), "text/html; charset=utf-8")
         if path in (
             "/app.js", "/styles.css", "/workbench-shell.css",
             "/viscosity.js", "/viscosity.css", "/preflight.js", "/preflight.css",
+            "/stage2.js", "/stage2.css",
         ):
             ctype = "application/javascript; charset=utf-8" if path.endswith(".js") else "text/css; charset=utf-8"
             return self._send(200, (FRONTEND / path.lstrip("/")).read_bytes(), ctype)
+        if path == STAGE2_ENDPOINT and not parsed.params and not parsed.query:
+            return self._send_stage2("catalog")
         if path in WORKBENCH_ROUTES:
             artifact = WORKBENCH_ROUTES[path]
             if parsed.params or (parsed.query and artifact != "source"):
@@ -520,6 +529,16 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(404, b'{"error":"not found"}')
         return self._send(404, b'{"error":"not found"}')
 
+    def _local_origin(self, *, require_origin: bool = False) -> bool:
+        hostnames = ("127.0.0.1", "localhost", "[::1]")
+        authorities = {*hostnames, *(f"{name}:{self.server.server_port}" for name in hostnames)}
+        hosts = self.headers.get_all("Host", [])
+        origins = self.headers.get_all("Origin", [])
+        return (len(hosts) == 1 and hosts[0].lower() in authorities
+                and (origins == [] and not require_origin
+                     or len(origins) == 1 and origins[0].lower() == f"http://{hosts[0].lower()}")
+                and self.headers.get("Sec-Fetch-Site") in (None, "none", "same-origin"))
+
     def _send_workbench_project(self, *, artifact: str, round_id: str | None = None) -> None:
         def respond(code: int, body: dict) -> None:
             return self._send(
@@ -527,15 +546,7 @@ class Handler(BaseHTTPRequestHandler):
                 extra_headers={"Cache-Control": "no-store"},
             )
 
-        hostnames = ("127.0.0.1", "localhost", "[::1]")
-        authorities = {*hostnames, *(f"{name}:{self.server.server_port}" for name in hostnames)}
-        hosts = self.headers.get_all("Host", [])
-        origin = self.headers.get("Origin")
-        if (
-            len(hosts) != 1 or hosts[0].lower() not in authorities
-            or (origin and origin.lower() != f"http://{hosts[0].lower()}")
-            or self.headers.get("Sec-Fetch-Site") not in (None, "none", "same-origin")
-        ):
+        if not self._local_origin():
             return respond(403, {"error": "工作台交付物仅向本机同源页面开放。"})
         if artifact == "preflight":
             if PREFLIGHT_REPORT is None:
@@ -546,7 +557,15 @@ class Handler(BaseHTTPRequestHandler):
                 return respond(200, {"configured": True, "ready": False, "message": "冻结预检报告尚待生成。"})
             except (OSError, ValueError, RuntimeError):
                 return respond(503, {"error": "冻结预检报告读取失败。请检查文件及格式版本。"})
-            return respond(200, {"configured": True, "ready": True, "report": report})
+            result = {"configured": True, "ready": True, "report": report}
+            if STAGE2 is not None:
+                from workbench.core import WorkbenchError
+
+                try:
+                    result["acceptance"] = STAGE2.public_approval()
+                except (WorkbenchError, OSError):
+                    result["acceptance"] = None
+            return respond(200, result)
         if WORKBENCH_PROJECT is None:
             if artifact != "comparison":
                 return respond(404, {"error": "尚未配置工作台项目。"})
@@ -615,8 +634,52 @@ class Handler(BaseHTTPRequestHandler):
         self.close_connection = True
         self._send(code, json.dumps(payload, ensure_ascii=False).encode("utf-8"), extra_headers=headers)
 
+    def _send_stage2(self, operation: str) -> None:
+        writing = operation != "catalog"
+        self.close_connection = True
+
+        def respond(code: int, body: dict) -> None:
+            self._send(code, json.dumps(body, ensure_ascii=False).encode("utf-8"),
+                       extra_headers={"Cache-Control": "no-store", "Connection": "close"})
+
+        if not self._local_origin(require_origin=writing):
+            return respond(403, {"error": "第 2 阶段只接受本机同源页面的请求。"})
+        if STAGE2 is None:
+            return respond(405 if writing else 200, {
+                "ready": False, "error": "第 2 阶段尚未为本机服务启用。",
+            })
+        from workbench.core import WorkbenchError
+
+        try:
+            if not writing:
+                return respond(200, STAGE2.catalog())
+            if self.headers.get_content_type() != "application/json" or self.headers.get("Transfer-Encoding"):
+                return respond(415, {"error": "请发送 JSON 请求。"})
+            lengths = self.headers.get_all("Content-Length", [])
+            length = int(lengths[0]) if len(lengths) == 1 else 0
+            if not 0 < length <= STAGE2_BODY_LIMIT:
+                return respond(413, {"error": "请求大小超出范围。"})
+            self.connection.settimeout(10)
+            body = json.loads(self.rfile.read(length))
+            if not isinstance(body, dict):
+                return respond(400, {"error": "请求内容须为 JSON 对象。"})
+            return respond(200, STAGE2.dispatch(operation, body))
+        except WorkbenchError as exc:
+            return respond(422, {"error": str(exc)})
+        except (ValueError, UnicodeError, RecursionError):
+            return respond(400, {"error": "请求数据无效。"})
+        except TimeoutError:
+            return respond(408, {"error": "读取请求超时。"})
+        except (OSError, KeyError, TypeError):
+            return respond(503, {"error": "第 2 阶段暂不可用。请检查本地运行环境。"})
+
     def do_POST(self):
-        """公开只读预览不暴露运行、追加事件或文件系统写入接口。"""
+        parsed = urlparse(self.path)
+        prefix = STAGE2_ENDPOINT + "/"
+        if parsed.path.startswith(prefix) and not parsed.params and not parsed.query:
+            operation = parsed.path.removeprefix(prefix)
+            if operation in STAGE2_ACTIONS:
+                return self._send_stage2(operation)
         self._reject(405, {"ok": False, "error": "只读演示：POST /api/run 与 /api/action 未启用"}, allow="GET")
 
     def _not_implemented(self) -> None:
@@ -655,6 +718,7 @@ if __name__ == "__main__":
     else:
         port = 8000
         projects = []
+        stage2_state = None
         index = 0
         while index < len(argv):
             item = argv[index]
@@ -676,6 +740,12 @@ if __name__ == "__main__":
             elif item.startswith("--preflight-report=") and item.split("=", 1)[1]:
                 PREFLIGHT_REPORT = Path(item.split("=", 1)[1]).resolve()
                 index += 1
+            elif item == "--stage2-state" and index + 1 < len(argv):
+                stage2_state = Path(argv[index + 1]).resolve()
+                index += 2
+            elif item.startswith("--stage2-state=") and item.split("=", 1)[1]:
+                stage2_state = Path(item.split("=", 1)[1]).resolve()
+                index += 1
             elif item in ("--port", "-p") and index + 1 < len(argv):
                 port = int(argv[index + 1])
                 index += 2
@@ -683,7 +753,7 @@ if __name__ == "__main__":
                 port = int(item)
                 index += 1
             elif item in ("-h", "--help"):
-                print("用法: python frontend/server.py [端口] [--project <MMS 项目目录>]... [--workbench-project <工作台项目目录>] [--preflight-report <报告 JSON>]")
+                print("用法: python frontend/server.py [端口] [--project <MMS 项目目录>]... [--workbench-project <工作台项目目录>] [--preflight-report <报告 JSON>] [--stage2-state <已验收报告的工作目录>]")
                 raise SystemExit(0)
             else:
                 raise SystemExit(f"未知参数：{item}")
@@ -691,11 +761,24 @@ if __name__ == "__main__":
             env_projects = os.environ.get("WORKBENCH_PROJECT", "")
             projects = [part for part in env_projects.split(os.pathsep) if part.strip()]
         PROJECTS[:] = projects
-        print(f"只读工作台已启动：http://127.0.0.1:{port}", flush=True)
+        if stage2_state is not None:
+            if PREFLIGHT_REPORT is None:
+                raise SystemExit("--stage2-state 须与已验收的 --preflight-report 一起使用。")
+            sys.path.insert(0, str(WORKSPACE))
+            from workbench.core import WorkbenchError
+            from workbench.stage2 import Stage2Workspace
+
+            try:
+                STAGE2 = Stage2Workspace(PREFLIGHT_REPORT, stage2_state)
+            except WorkbenchError as exc:
+                raise SystemExit(str(exc)) from exc
+        print(f"工作台已启动：http://127.0.0.1:{port}", flush=True)
         if projects:
             print("MMS 项目视图：" + "；".join(Path(p).name for p in projects), flush=True)
         if WORKBENCH_PROJECT is not None:
             print(f"PU 黏度对比：http://127.0.0.1:{port}/viscosity", flush=True)
         if PREFLIGHT_REPORT is not None:
             print(f"PU 数据冻结预检：http://127.0.0.1:{port}/preflight", flush=True)
+        if STAGE2 is not None:
+            print(f"算法模块与冻结任务运行：http://127.0.0.1:{port}/stage2", flush=True)
         ThreadingHTTPServer(("127.0.0.1", port), Handler).serve_forever()

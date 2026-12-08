@@ -5,16 +5,19 @@
 RMSE/MAE 为 minimize、R² 为 maximize；同时保存折级结果与逐样本折外预测；
 R² 不可定义时记录 null 与原因，不得静默填 0。
 
-本模块只依赖标准库；数值由调用方以 list[float] 传入，避免与 numpy 耦合。
+本模块只依赖标准库。回归使用数值，分类使用原始标签字符串。
 """
 from __future__ import annotations
 
 import math
+from collections import Counter
 from dataclasses import dataclass, asdict
 
 METRIC_VERSION = 1
 MINIMIZE = "minimize"
 MAXIMIZE = "maximize"
+REGRESSION_METRICS = ("rmse", "mae", "r2")
+CLASSIFICATION_METRICS = ("balanced_accuracy", "accuracy", "macro_f1")
 
 
 @dataclass(frozen=True)
@@ -73,7 +76,32 @@ def r2(y_true: list[float], y_pred: list[float]) -> float | None:
     return 1.0 - residual / total
 
 
-FUNCTIONS = {"rmse": rmse, "mae": mae, "r2": r2}
+def _label_counts(y_true: list[str], y_pred: list[str]) -> tuple[Counter, Counter, Counter]:
+    if not y_true or len(y_true) != len(y_pred):
+        raise MetricError("分类评估需要非空且逐行对应的真实与预测标签")
+    if any(not isinstance(value, str) or not value.strip() for value in (*y_true, *y_pred)):
+        raise MetricError("分类评估需要非空字符串标签")
+    return Counter(y_true), Counter(y_pred), Counter(a for a, b in zip(y_true, y_pred) if a == b)
+
+
+def accuracy(y_true: list[str], y_pred: list[str]) -> float:
+    observed, _, correct = _label_counts(y_true, y_pred)
+    return sum(correct.values()) / sum(observed.values())
+
+
+def balanced_accuracy(y_true: list[str], y_pred: list[str]) -> float:
+    observed, _, correct = _label_counts(y_true, y_pred)
+    return sum(correct[label] / count for label, count in observed.items()) / len(observed)
+
+
+def macro_f1(y_true: list[str], y_pred: list[str]) -> float:
+    observed, predicted, correct = _label_counts(y_true, y_pred)
+    support = observed + predicted
+    return sum(2 * correct[label] / count for label, count in support.items()) / len(support)
+
+
+FUNCTIONS = {"rmse": rmse, "mae": mae, "r2": r2, "accuracy": accuracy,
+             "balanced_accuracy": balanced_accuracy, "macro_f1": macro_f1}
 
 
 def _r2_undefined_reason(y_true: list[float]) -> str:
@@ -86,6 +114,9 @@ REGISTRY: dict[str, MetricSpec] = {
     "rmse": MetricSpec("rmse", MINIMIZE, None, "primary", "fold_mean"),
     "mae": MetricSpec("mae", MINIMIZE, None, "secondary", "fold_mean"),
     "r2": MetricSpec("r2", MAXIMIZE, None, "secondary", "fold_mean"),
+    "balanced_accuracy": MetricSpec("balanced_accuracy", MAXIMIZE, None, "primary", "fold_mean"),
+    "accuracy": MetricSpec("accuracy", MAXIMIZE, None, "secondary", "fold_mean"),
+    "macro_f1": MetricSpec("macro_f1", MAXIMIZE, None, "secondary", "fold_mean"),
 }
 
 
@@ -98,10 +129,10 @@ def spec(name: str, unit: str | None = None) -> MetricSpec:
 
 
 def registry_snapshot(unit: str | None = None) -> list[dict]:
-    return [spec(name, unit).as_dict() for name in ("rmse", "mae", "r2")]
+    return [spec(name, unit).as_dict() for name in REGRESSION_METRICS]
 
 
-def score(name: str, y_true: list[float], y_pred: list[float]) -> dict:
+def score(name: str, y_true: list[float] | list[str], y_pred: list[float] | list[str]) -> dict:
     """单次评分；返回 {name, direction, value, reason, metric_version}。
 
     value 为 None 时 reason 必须非空（例如常量目标下的 R²）。
@@ -145,8 +176,8 @@ def fold_mean(values: list[float]) -> float | None:
     return sum(usable) / len(usable)
 
 
-def summarize(name: str, fold_values: list[float | None], pooled_y_true: list[float] | None = None,
-              pooled_y_pred: list[float] | None = None) -> dict:
+def summarize(name: str, fold_values: list[float | None], pooled_y_true: list[float] | list[str] | None = None,
+              pooled_y_pred: list[float] | list[str] | None = None) -> dict:
     """同时给出「各折均值」与「合并 OOF 预测上的总体指标」，两者语义不同不得混用。"""
     definition = spec(name)
     result = {
