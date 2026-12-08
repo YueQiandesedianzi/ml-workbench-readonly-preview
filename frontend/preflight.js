@@ -5,8 +5,12 @@ const format = new Intl.NumberFormat("zh-CN", { maximumSignificantDigits: 9 });
 const taskNames = { regression: "回归", binary: "二分类", multiclass: "多分类" };
 const roleNames = { train: "训练", dev: "开发验证", test: "封存测试" };
 const strategies = { group: "分组", stratified_group: "分组分层", iid: "随机" };
-const tabs = [...document.querySelectorAll(".tabs [role=tab]")];
-let activeStep = 0;
+const sections = [
+  ["flow", "流程"],
+  ["data", "数据与预处理"],
+  ["results", "结果"],
+  ["records", "复现记录"],
+];
 const statuses = {
   awaiting_review: "等待验收",
   pass: "通过",
@@ -19,6 +23,12 @@ function element(tag, text, className) {
   if (text !== undefined) node.textContent = text;
   if (className) node.className = className;
   return node;
+}
+
+function anchor(label, id) {
+  const link = element("a", label);
+  link.href = `#${id}`;
+  return link;
 }
 
 function count(value) {
@@ -42,7 +52,7 @@ function badge(node, status) {
 
 function panel(title, description) {
   const section = element("section", undefined, "panel");
-  section.append(element("h2", title));
+  section.append(element("h3", title));
   if (description) section.append(element("p", description, "muted"));
   return section;
 }
@@ -259,17 +269,7 @@ function targetName(task) {
   return task.target_unit ? `${task.target}（${task.target_unit}）` : task.target;
 }
 
-function activateTab(id, focus = false) {
-  for (const tab of tabs) {
-    const selected = tab.getAttribute("aria-controls") === id;
-    tab.setAttribute("aria-selected", String(selected));
-    tab.tabIndex = selected ? 0 : -1;
-    byId(tab.getAttribute("aria-controls")).hidden = !selected;
-    if (selected && focus) tab.focus();
-  }
-}
-
-function showWorkflow(task, report) {
+function showWorkflow(task, report, article) {
   const kind = taskNames[task.task_type] ?? task.task_type;
   const freeze = task.freeze ?? {};
   const audit = task.leakage?.checks ?? [];
@@ -305,7 +305,7 @@ function showWorkflow(task, report) {
     },
     {
       phase: "验证与结论", name: "角色与逐折分布",
-      status: freeze.inner_folds?.length ? "已复核分布" : "待复核",
+      status: freeze.inner_folds?.length ? "分布已生成" : "待生成",
       description: "查看外层角色与内折拟合、验证子集的样本数及目标分布。",
       fields: [["交叉验证折数", count(freeze.folds)], ["跨角色或内折组", count(freeze.crossing_groups)]],
       view: "results", link: "查看冻结划分与逐折分布",
@@ -314,27 +314,32 @@ function showWorkflow(task, report) {
       phase: "决策", name: "第 1 阶段冻结预检", status: statuses[report.status], level: report.status,
       description: "数据来源、冻结协议和验收报告可在复现记录中核对。",
       fields: [["状态", statuses[report.status]], ["冻结协议", freeze.protocol_id, true]],
-      view: "replay", link: "查看复现记录",
+      view: "records", link: "查看复现记录",
     },
   ];
   const buttons = [];
+  const content = article.querySelector("[data-inspect-content]");
+  const workflow = article.querySelector("[data-workflow-steps]");
+  const link = article.querySelector("[data-inspect-link]");
+  content.id = `${article.id}-inspector`;
+  const titleId = `${content.id}-title`;
+  content.closest("aside").setAttribute("aria-labelledby", titleId);
   function inspect(index) {
-    activeStep = index;
     const step = steps[index];
     buttons.forEach((button, buttonIndex) => button.setAttribute("aria-pressed", String(buttonIndex === index)));
-    const title = element("h2", step.phase);
-    title.id = "inspect-title";
-    byId("inspect-content").replaceChildren(title, element("p", step.description, "muted"), facts(step.fields));
-    const link = byId("inspect-link");
+    const title = element("h3", step.phase);
+    title.id = titleId;
+    content.replaceChildren(title, element("p", step.description, "muted"), facts(step.fields));
     link.hidden = !step.view;
     link.textContent = step.link ?? "";
-    link.onclick = step.view ? () => activateTab(step.view, true) : null;
+    if (step.view) link.href = `#${article.id}-${step.view}`;
+    else link.removeAttribute("href");
   }
-  byId("workflow-steps").replaceChildren(...steps.map((step, index) => {
+  workflow.replaceChildren(...steps.map((step, index) => {
     const row = element("li");
     const button = element("button", undefined, "workflow-step");
     button.type = "button";
-    button.setAttribute("aria-controls", "inspect-content");
+    button.setAttribute("aria-controls", content.id);
     const status = element("span", step.status, "node-status");
     if (step.level) status.dataset.level = step.level;
     button.append(element("strong", step.name), status);
@@ -343,21 +348,36 @@ function showWorkflow(task, report) {
     row.append(element("span", step.phase, "stage-name"), button);
     return row;
   }));
-  inspect(activeStep);
+  inspect(0);
 }
 
-function showTask(task, report) {
-  byId("task-title").textContent = task.title;
+function renderTask(task, report, index) {
+  const article = byId("task-template").content.firstElementChild.cloneNode(true);
+  article.id = `task-${index + 1}`;
+  const title = article.querySelector("[data-task-title]");
+  title.id = `${article.id}-title`;
+  title.textContent = task.title;
+  article.setAttribute("aria-labelledby", title.id);
+  article.tabIndex = -1;
   const field = task.task_type === "regression" ? "目标列" : "标签列";
   const detail = [`${field} ${targetName(task)}`, `${count(task.rows)} 行`, `${count(task.feature_count)} 个输入特征`];
   if (task.labels?.length) detail.push(`标签 ${task.labels.join("、")}`);
-  byId("task-subtitle").textContent = detail.join("  ·  ");
-  showWorkflow(task, report);
-  byId("feature-panel").replaceChildren(featuresPanel(task));
-  byId("audit-panel").replaceChildren(leakagePanel(task), duplicatePanel(task));
-  byId("distribution-panel").replaceChildren(distributionPanel(task));
-  byId("freeze-panel").replaceChildren(freezePanel(task));
-  byId("source-panel").replaceChildren(sourcePanel(task));
+  article.querySelector("[data-task-subtitle]").textContent = detail.join("  ·  ");
+  const navigation = article.querySelector("[data-task-nav]");
+  navigation.setAttribute("aria-label", `${task.title}内容`);
+  navigation.replaceChildren(...sections.map(([section, label]) => {
+    const target = article.querySelector(`[data-section="${section}"]`);
+    target.id = `${article.id}-${section}`;
+    target.tabIndex = -1;
+    return anchor(label, target.id);
+  }));
+  showWorkflow(task, report, article);
+  article.querySelector("[data-feature-panel]").append(featuresPanel(task));
+  article.querySelector("[data-audit-panel]").append(leakagePanel(task), duplicatePanel(task));
+  article.querySelector("[data-distribution-panel]").append(distributionPanel(task));
+  article.querySelector("[data-freeze-panel]").append(freezePanel(task));
+  article.querySelector("[data-source-panel]").append(sourcePanel(task));
+  return article;
 }
 
 function showReport(report) {
@@ -369,13 +389,12 @@ function showReport(report) {
   byId("overview").textContent = summary.filter(Boolean).join("  ·  ");
   const notes = Array.isArray(report.notes) ? report.notes : [];
   byId("notes-list").replaceChildren(...notes.map((note) => element("li", note)));
-  const choice = byId("task-select");
-  choice.replaceChildren(...tasks.map((task) => element("option", task.title)));
-  choice.onchange = () => showTask(tasks[choice.selectedIndex], report);
-  showTask(tasks[0], report);
-  byId("task-choice").hidden = false;
+  const articles = tasks.map((task, index) => renderTask(task, report, index));
+  byId("task-directory").replaceChildren(...articles.map((article, index) => anchor(tasks[index].title, article.id)));
+  byId("task-list").replaceChildren(...articles);
   byId("load-state").hidden = true;
   byId("report").hidden = false;
+  if (location.hash) byId(location.hash.slice(1))?.scrollIntoView();
 }
 
 async function loadReport() {
@@ -394,22 +413,6 @@ async function loadReport() {
   }
   byId("reload").hidden = false;
 }
-
-tabs.forEach((tab, index) => {
-  tab.addEventListener("click", () => activateTab(tab.getAttribute("aria-controls")));
-  tab.addEventListener("keydown", (event) => {
-    const positions = {
-      ArrowRight: (index + 1) % tabs.length,
-      ArrowLeft: (index - 1 + tabs.length) % tabs.length,
-      Home: 0,
-      End: tabs.length - 1,
-    };
-    const next = positions[event.key];
-    if (!Number.isInteger(next)) return;
-    event.preventDefault();
-    activateTab(tabs[next].getAttribute("aria-controls"), true);
-  });
-});
 
 byId("reload").addEventListener("click", loadReport);
 loadReport();

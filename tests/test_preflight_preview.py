@@ -36,7 +36,11 @@ class PreflightPreviewTests(TestCase):
     def test_assets_and_pending_report(self):
         status, _, body = self.request("GET", "/preflight")
         self.assertEqual(status, 200)
-        self.assertIn("冻结预检", body.decode("utf-8"))
+        page = body.decode("utf-8")
+        self.assertIn("冻结预检", page)
+        self.assertNotIn("案例回放", page)
+        self.assertNotIn('role="tablist"', page)
+        self.assertIn('id="task-directory"', page)
         self.assertIn(b'href="/workbench-shell.css"', body)
         self.assertIn(b'href="/workbench-shell.css"', self.request("GET", "/viscosity")[2])
         status, headers, _ = self.request("GET", "/workbench-shell.css")

@@ -13,19 +13,15 @@
   <header class="mast">
     <div class="wrap mast-inner">
       <div class="brand">机器学习建模探索工作台 <span id="status" class="tag" hidden></span></div>
-      <a href="/">案例回放</a>
     </div>
   </header>
   <main class="wrap">
     <header class="project-head">
       <div>
-        <p class="context">公开 PU 数据 · 第 1 阶段冻结预检</p>
-        <h1 id="task-title">公开 PU 数据冻结预检</h1>
-        <p id="task-subtitle" class="muted"></p>
+        <p class="context">第 1 阶段</p>
+        <h1>公开 PU 数据冻结预检</h1>
+        <p id="overview" class="muted"></p>
       </div>
-      <label id="task-choice" class="task-choice" hidden>验收任务
-        <select id="task-select"></select>
-      </label>
     </header>
 
     <section id="load-state" class="panel" aria-label="报告读取状态">
@@ -34,42 +30,45 @@
     </section>
 
     <div id="report" hidden>
-      <nav class="tabs" role="tablist" aria-label="方案视图">
-        <button type="button" id="tab-flow" role="tab" aria-controls="flow" aria-selected="true">流程</button>
-        <button type="button" id="tab-data" role="tab" aria-controls="data" aria-selected="false" tabindex="-1">数据与预处理</button>
-        <button type="button" id="tab-results" role="tab" aria-controls="results" aria-selected="false" tabindex="-1">结果</button>
-        <button type="button" id="tab-replay" role="tab" aria-controls="replay" aria-selected="false" tabindex="-1">复现记录</button>
-      </nav>
-      <section id="flow" class="layout" role="tabpanel" aria-labelledby="tab-flow">
-        <div class="panel">
-          <div class="panel-head">
-            <div><h2>建模流程</h2><p class="muted">选择节点查看当前任务的配置与证据。</p></div>
-          </div>
-          <ol id="workflow-steps" class="workflow-steps" aria-label="建模步骤"></ol>
-        </div>
-        <aside class="panel" aria-labelledby="inspect-title">
-          <div id="inspect-content" aria-live="polite"></div>
-          <button id="inspect-link" class="action inspect-link" type="button" hidden></button>
-        </aside>
-      </section>
-      <section id="data" class="layout" role="tabpanel" aria-labelledby="tab-data" hidden>
-        <div id="feature-panel" class="panel-slot"></div>
-        <aside id="audit-panel" class="panel-stack" aria-label="数据预检"></aside>
-      </section>
-      <section id="results" class="layout chart-layout" role="tabpanel" aria-labelledby="tab-results" hidden>
-        <div id="distribution-panel" class="panel-slot"></div>
-        <aside id="freeze-panel" class="panel-slot" aria-label="冻结协议摘要"></aside>
-      </section>
-      <section id="replay" class="layout" role="tabpanel" aria-labelledby="tab-replay" hidden>
-        <div id="source-panel" class="panel-slot"></div>
-        <aside id="report-notes" class="panel" aria-labelledby="notes-title">
-          <h2 id="notes-title">验收报告</h2>
-          <p id="overview" class="muted"></p>
-          <ul id="notes-list"></ul>
-          <a class="action" href="/api/workbench/preflight" target="_blank" rel="noopener">查看报告 JSON</a>
-        </aside>
+      <nav id="task-directory" aria-label="验收任务目录"></nav>
+      <div id="task-list"></div>
+      <section id="report-notes" class="panel" aria-labelledby="notes-title">
+        <h2 id="notes-title">验收报告</h2>
+        <ul id="notes-list"></ul>
+        <a class="action" href="/api/workbench/preflight" target="_blank" rel="noopener">查看报告 JSON</a>
       </section>
     </div>
+
+    <template id="task-template">
+      <article class="task">
+        <header class="task-head">
+          <h2 data-task-title></h2>
+          <p class="muted" data-task-subtitle></p>
+          <nav class="task-nav" data-task-nav aria-label="任务内容"></nav>
+        </header>
+        <section class="layout" data-section="flow" aria-label="建模流程">
+          <div class="panel">
+            <div class="panel-head">
+              <div><h3>建模流程</h3><p class="muted">选择节点查看配置与证据。</p></div>
+            </div>
+            <ol class="workflow-steps" data-workflow-steps aria-label="建模步骤"></ol>
+          </div>
+          <aside class="panel" aria-label="节点详情">
+            <div data-inspect-content aria-live="polite"></div>
+            <a class="action inspect-link" data-inspect-link hidden></a>
+          </aside>
+        </section>
+        <section class="layout" data-section="data" aria-label="数据与预处理">
+          <div class="panel-slot" data-feature-panel></div>
+          <aside class="panel-stack" data-audit-panel aria-label="数据预检"></aside>
+        </section>
+        <section class="layout chart-layout" data-section="results" aria-label="结果">
+          <div class="panel-slot" data-distribution-panel></div>
+          <aside class="panel-slot" data-freeze-panel aria-label="冻结协议摘要"></aside>
+        </section>
+        <section data-section="records" data-source-panel aria-label="复现记录"></section>
+      </article>
+    </template>
   </main>
 </body>
 </html>
