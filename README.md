@@ -51,8 +51,9 @@ python frontend/server.py 8769 --workbench-project <上一步输出的项目路�
 可展开查看实际导入的随机森林源码，也可下载附有独立回放说明的 ZIP。每轮保留配置、证据和 Git 引用，算法代码由 Git 管理。
 
 已有黏度项目可执行 `python -m workbench.pu_viscosity extend --project <项目路径> --source-dir workbooks` 追加后续轮次。
-Andrade 轮次使用同一冻结划分。每折从训练配方的五个登记点拟合 Andrade 参数，以作者的 PolyTPSA、PPMW 和 IsoISF
-三列拟合 GPR 预测 B，再以配方的 PolyTg 和固定 A=0.001 Pa·s 重建预测曲线。复算沿用工作台登记的测点和划分。
+Andrade 两轮共用冻结划分。第 4 轮每折用训练配方的五个登记点拟合 A/B。第 5 轮改用
+`ViscTempData.xlsx` 中该折训练配方的完整原始曲线。两轮都用作者的 PolyTPSA、PPMW 和 IsoISF
+三列训练 GPR 预测 B，再以配方的 PolyTg 和固定 A=0.001 Pa·s 重建黏度曲线，并在同一组留出测点比较。
 结果页支持在开发留出与训练折外之间切换，查看各配方的实测与预测、残差和实测黏度分布。
 配方误差贡献为该组的平方误差除以同一轮次、同一划分的总平方误差。
 

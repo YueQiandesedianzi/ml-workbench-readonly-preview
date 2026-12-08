@@ -118,6 +118,9 @@ select, .chart-style-fields input { min-width: 0; min-height: 36px; padding: 5px
 .diagnosis .plot-choice { margin: 7px 0 0; }
 .group-metrics { font-size: 13px; }
 .group-metrics th:first-child { min-width: 96px; }
+.low-temperature-point + .low-temperature-point { margin-top: 14px; }
+.low-temperature-point caption { padding-bottom: 5px; font-weight: 650; text-align: left; }
+.low-temperature-point p { margin-top: 6px; font-size: 13px; }
 .records { margin-top: 11px; font-size: 13px; }
 .records:empty { display: none; }
 .records > div { display: grid; grid-template-columns: minmax(91px, .25fr) minmax(0, 1fr); gap: 8px 14px; padding: 7px 0; border-top: 1px solid var(--rule); }

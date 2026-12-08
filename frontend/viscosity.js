@@ -4,13 +4,14 @@ const byId = (id) => document.getElementById(id);
 const numberFormat = new Intl.NumberFormat("zh-CN", { maximumSignificantDigits: 7 });
 const percentFormat = new Intl.NumberFormat("zh-CN", { style: "percent", maximumFractionDigits: 2 });
 const palettes = {
-  green: ["#246450", "#965f38", "#3b6182", "#824d72"],
-  blue: ["#265b91", "#795083", "#ab541b", "#246451"],
-  ink: ["#38443f", "#30578f", "#14868a", "#915232"],
+  green: ["#246450", "#965f38", "#3b6182", "#824d72", "#78601b"],
+  blue: ["#265b91", "#795083", "#ab541b", "#246451", "#9a3f51"],
+  ink: ["#38443f", "#30578f", "#14868a", "#915232", "#80547f"],
 };
-const markers = ["circle", "square", "diamond", "triangle"];
-const symbols = { circle: "●", square: "■", diamond: "◆", triangle: "▲" };
+const markers = ["circle", "square", "diamond", "triangle", "cross"];
+const symbols = { circle: "●", square: "■", diamond: "◆", triangle: "▲", cross: "✚" };
 const andradeModule = "workbench/algorithms/andrade.py";
+const fullCurveModule = "workbench/algorithms/andrade_full_curve.py";
 const developmentFocus = "C_MLQ_4";
 const roles = { train: "训练", train_oof: "训练组折外（OOF）", dev: "开发留出", test: "封存测试" };
 const phases = {
@@ -118,7 +119,11 @@ function targetChange(run) {
 }
 
 function isAndrade(run) {
-  return run.algorithm?.path?.replace(/^source\//, "") === andradeModule;
+  return usesFullCurves(run) || run.algorithm?.path?.replace(/^source\//, "") === andradeModule;
+}
+
+function usesFullCurves(run) {
+  return run.algorithm?.path?.replace(/^source\//, "") === fullCurveModule;
 }
 
 function parentOf(run) {
@@ -141,7 +146,8 @@ function phaseValues(run, phase) {
     case "dataset":
       return [`${comparison.dataset.rows} 个测点 · ${comparison.dataset.groups} 个配方`, describeProtocol(comparison.protocol)];
     case "preprocessing":
-      if (andrade) return ["按配方拟合 Andrade 参数", "仅使用当前训练折的曲线", "曲线建模"];
+      if (usesFullCurves(run)) return ["完整原始曲线拟合 A 和 B", "仅读取当前训练折的配方", "曲线输入"];
+      if (andrade) return ["五个登记点拟合 A 和 B", "仅使用当前训练折的配方", "曲线建模"];
       return [
         targetChange(run) ? "目标取自然对数" : "目标保留原量纲",
         targetChange(run) ? "预测后取指数还原 Pa·s" : "特征预处理在训练折拟合",
@@ -150,8 +156,8 @@ function phaseValues(run, phase) {
     case "algorithm":
       return [
         !andrade && targetChange(run) ? "随机森林" : modelName(run),
-        parameterText(run.params),
-        andrade || (parent && !targetChange(run) && run.family !== parent.family) ? "算法替换" : "",
+        usesFullCurves(run) ? "沿用父轮 GPR 和黏度重建设置" : parameterText(run.params),
+        (andrade && !usesFullCurves(run)) || (parent && !targetChange(run) && run.family !== parent.family) ? "算法替换" : "",
       ];
     case "evaluation":
       return [
@@ -257,7 +263,7 @@ function renderInspector() {
       break;
     case "preprocessing":
       if (isAndrade(run)) {
-        values.append(textEntry("训练范围", "从每个训练折中的配方曲线估计参数"),
+        values.append(textEntry("训练范围", usesFullCurves(run) ? "只读取当前训练折配方的完整原始曲线" : "当前训练折配方的五个登记点"),
           textEntry("曲线建模", run.changes?.["曲线建模"] || "用配方和温度重建 Andrade 黏度曲线"),
           textEntry("输出", "预测黏度（Pa·s）"));
         break;
@@ -444,6 +450,9 @@ function mark(ctx, x, y, color, shape, size) {
     ctx.lineTo(x + size, y + size);
     ctx.lineTo(x - size, y + size);
     ctx.closePath();
+  } else if (shape === "cross") {
+    ctx.rect(x - size, y - size / 3, size * 2, size * 2 / 3);
+    ctx.rect(x - size / 3, y - size, size * 2 / 3, size * 2);
   } else {
     ctx.arc(x, y, size, 0, Math.PI * 2);
   }
@@ -639,18 +648,46 @@ function drawMeasurementDetails(selected) {
     return line;
   }));
   if (lowest.hidden) return;
-  const coldest = observations[0];
-  byId("lowest-temperature-value").textContent =
-    `${group} · ${formatNumber(coldest.temperature_c)} °C · 实测 ${formatNumber(coldest.y_true)} Pa·s`;
-  byId("lowest-temperature-rows").replaceChildren(...selected.map((run, index) => {
-    const predicted = columns[index].get(coldest.row_id);
-    const row = element("tr");
-    const label = element("th");
-    label.scope = "row";
-    label.append(roundMarker(run), roundName(run));
-    row.append(label, element("td", formatNumber(predicted)),
-      element("td", formatNumber(Math.abs(predicted - coldest.y_true))));
-    return row;
+  byId("lowest-temperature-value").textContent = group;
+  const fullIndex = selected.findIndex(usesFullCurves);
+  const parentIndex = selected.findIndex((run) => run.round_id === selected[fullIndex]?.parent_round_id);
+  byId("lowest-temperature-points").replaceChildren(...observations.slice(0, 2).map((observed) => {
+    const table = element("table");
+    table.className = "metrics group-metrics";
+    const label = `${formatNumber(observed.temperature_c)} °C · 实测 ${formatNumber(observed.y_true)} Pa·s`;
+    table.append(element("caption", label));
+    const heading = element("tr");
+    for (const text of ["轮次", "预测（Pa·s）", "绝对误差（Pa·s）"]) {
+      const header = element("th", text);
+      header.scope = "col";
+      heading.append(header);
+    }
+    const head = element("thead");
+    head.append(heading);
+    table.append(head);
+    const body = element("tbody");
+    const predictions = columns.map((values) => values.get(observed.row_id));
+    const errors = predictions.map((prediction) => Math.abs(prediction - observed.y_true));
+    body.append(...selected.map((run, index) => {
+      const row = element("tr");
+      const name = element("th");
+      name.scope = "row";
+      name.append(roundMarker(run), roundName(run));
+      row.append(name, element("td", formatNumber(predictions[index])), element("td", formatNumber(errors[index])));
+      return row;
+    }));
+    table.append(body);
+    const point = element("div");
+    point.className = "metric-scroll low-temperature-point";
+    point.append(table);
+    const difference = errors[fullIndex] - errors[parentIndex];
+    if (Number.isFinite(difference)) {
+      const change = difference === 0 ? "持平" : `${difference < 0 ? "降低" : "增加"} ${formatNumber(Math.abs(difference))} Pa·s`;
+      const summary = element("p", `${roundName(selected[fullIndex])}较${roundName(selected[parentIndex])}的绝对误差${change}。`);
+      summary.className = "muted";
+      point.append(summary);
+    }
+    return point;
   }));
 }
 
@@ -821,6 +858,11 @@ function renderEvidence() {
       textEntry("工作簿 SHA-256", formatValue(inputs.workbook_sha256), true),
       textEntry("列", formatValue(inputs.columns), true),
       textEntry("描述符记录 SHA-256", formatValue(inputs.descriptor_rows_sha256), true),
+    );
+    if (inputs?.curve_workbook) entries.append(
+      textEntry("原始曲线工作簿", formatValue(inputs.curve_workbook)),
+      textEntry("原始曲线 SHA-256", formatValue(inputs.curve_workbook_sha256), true),
+      textEntry("曲线读取角色", inputs.curve_roles?.map(roleLabel).join("、") || "—"),
     );
     section.append(element("summary", `${roundName(run)} · ${modelName(run)}`), entries);
     if (run.algorithm) section.append(moduleDisclosure(run));

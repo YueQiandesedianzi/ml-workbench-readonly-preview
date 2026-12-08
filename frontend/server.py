@@ -38,6 +38,7 @@ REPRODUCTION_MODULES = {
     REPRODUCTION_MODULE,
     "workbench/algorithms/random_forest_log.py",
     "workbench/algorithms/andrade.py",
+    "workbench/algorithms/andrade_full_curve.py",
 }
 WORKBENCH_ROUTES = {
     "/api/workbench/comparison": "comparison",

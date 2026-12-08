@@ -117,9 +117,12 @@ class ViscosityPreviewTests(TestCase):
         transformed = b"# Synthetic log round fixture.\n"
         andrade_path = "workbench/algorithms/andrade.py"
         andrade = b"# Synthetic Andrade round fixture.\n"
+        full_curve_path = "workbench/algorithms/andrade_full_curve.py"
+        full_curve = b"# Synthetic complete curve round fixture.\n"
         with ZipFile(archive, "a") as package:
             package.writestr(f"source/{path}", transformed)
             package.writestr(f"source/{andrade_path}", andrade)
+            package.writestr(f"source/{full_curve_path}", full_curve)
         document["reproduction"]["sha256"] = sha256(archive.read_bytes()).hexdigest()
         document["runs"].append({
             "id": "log-fixture", "round_id": "round-3",
@@ -129,10 +132,14 @@ class ViscosityPreviewTests(TestCase):
             "id": "andrade-fixture", "round_id": "round-4",
             "algorithm": {"path": andrade_path, "sha256": sha256(andrade).hexdigest()},
         })
+        document["runs"].append({
+            "id": "full-curve-fixture", "round_id": "round-5",
+            "algorithm": {"path": full_curve_path, "sha256": sha256(full_curve).hexdigest()},
+        })
         self.write_comparison(document)
         route = "/api/workbench/module-source"
         for suffix, expected in (("", original), ("?round_id=round-2", original), ("?round_id=round-3", transformed),
-                                 ("?round_id=round-4", andrade)):
+                                 ("?round_id=round-4", andrade), ("?round_id=round-5", full_curve)):
             status, _, body = self.request("GET", route + suffix)
             self.assertEqual(status, 200)
             self.assertEqual(json.loads(body)["source"].encode(), expected)

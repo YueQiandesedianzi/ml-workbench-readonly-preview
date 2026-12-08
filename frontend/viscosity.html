@@ -114,8 +114,8 @@
           <details class="chart-styles">
             <summary>图形样式</summary>
             <div class="chart-style-fields">
-              <label>配色 <select id="chart-palette"><option value="green">绿、棕、蓝、紫</option><option value="blue">蓝、紫、橙、绿</option><option value="ink">深灰、蓝、青、赭</option></select></label>
-              <label>点形 <select id="chart-marker"><option value="series">按系列区分</option><option value="circle">圆形</option><option value="square">方形</option><option value="diamond">菱形</option><option value="triangle">三角形</option></select></label>
+              <label>配色 <select id="chart-palette"><option value="green">绿、棕、蓝、紫、金</option><option value="blue">蓝、紫、橙、绿、红</option><option value="ink">深灰、蓝、青、赭、紫</option></select></label>
+              <label>点形 <select id="chart-marker"><option value="series">按系列区分</option><option value="circle">圆形</option><option value="square">方形</option><option value="diamond">菱形</option><option value="triangle">三角形</option><option value="cross">十字形</option></select></label>
               <label>点大小 <select id="chart-point-size"><option value="3">小</option><option value="4" selected>中</option><option value="6">大</option></select></label>
               <label>横轴名 <input id="chart-x-label" type="text" maxlength="24"></label>
               <label>纵轴名 <input id="chart-y-label" type="text" maxlength="24"></label>
@@ -146,14 +146,9 @@
           </div>
           <p id="metric-empty" class="muted" hidden>勾选轮次以比较误差。</p>
           <section id="lowest-temperature" class="diagnosis" aria-labelledby="lowest-temperature-title" hidden>
-            <h3 id="lowest-temperature-title">最低温测点</h3>
+            <h3 id="lowest-temperature-title">最低温测点对照</h3>
             <p id="lowest-temperature-value" class="muted" aria-live="polite"></p>
-            <div class="metric-scroll">
-              <table class="metrics group-metrics">
-                <thead><tr><th scope="col">轮次</th><th scope="col">预测（Pa·s）</th><th scope="col">绝对误差（Pa·s）</th></tr></thead>
-                <tbody id="lowest-temperature-rows"></tbody>
-              </table>
-            </div>
+            <div id="lowest-temperature-points"></div>
           </section>
           <section class="diagnosis" aria-labelledby="diagnosis-title">
             <h3 id="diagnosis-title">按配方定位误差</h3>

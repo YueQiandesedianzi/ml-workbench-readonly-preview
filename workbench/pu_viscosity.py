@@ -21,6 +21,8 @@ PROJECT_NAME = "PU 预聚体黏度预测"
 ALGORITHM = "workbench/algorithms/random_forest.py"
 LOG_ALGORITHM = "workbench/algorithms/random_forest_log.py"
 ANDRADE_ALGORITHM = "workbench/algorithms/andrade.py"
+ANDRADE_FULL_ALGORITHM = "workbench/algorithms/andrade_full_curve.py"
+ANDRADE_ALGORITHMS = {ANDRADE_ALGORITHM, ANDRADE_FULL_ALGORITHM}
 ARCHIVE = "pu-viscosity-repro.zip"
 METRICS = ("rmse", "mae", "r2")
 DEPENDENCIES = (
@@ -42,6 +44,12 @@ ROUNDS += (
      "changes": {"算法": "Andrade 曲线 + 高斯过程回归",
                  "曲线建模": "在训练配方内拟合 A/B，预测 B 后以 A=0.001 Pa·s 和 PolyTg 重建黏度",
                  "理化描述符": "PolyTPSA、PPMW、IsoISF", "GPR 核": "Constant × RBF + White"}},
+)
+ROUNDS += (
+    {**ROUNDS[-1], "round_id": "round-5", "parent_round_id": "round-4",
+     "label": "第 5 轮 · Andrade–GPR（完整曲线）", "algorithm_path": ANDRADE_FULL_ALGORITHM,
+     "changes": {**ROUNDS[-1]["changes"],
+                 "曲线建模": "仅用当前训练配方的完整原始曲线拟合 A/B，其余沿用第 4 轮"}},
 )
 
 
@@ -70,7 +78,11 @@ def _prediction_digest(rows: list[dict]) -> str:
     return core.sha256_bytes("\n".join(lines).encode("utf-8"))
 
 
-def _andrade_inputs(project: core.Project, protocol: dict, source_dir: Path | None) -> dict:
+def _andrade_inputs(project: core.Project, protocol: dict, source_dir: Path | None,
+                    configs: list[dict] | tuple[dict, ...]) -> dict:
+    paths = {config.get("algorithm_path") for config in configs} & ANDRADE_ALGORITHMS
+    if not paths:
+        return {}
     from scripts.prepare_pu_viscosity import SOURCE_SHA256
     from .algorithms import andrade
 
@@ -90,7 +102,7 @@ def _andrade_inputs(project: core.Project, protocol: dict, source_dir: Path | No
     except ValueError as exc:
         raise core.WorkbenchError(f"Andrade 理化描述符读取失败：{exc}", 2) from exc
     payload = json.dumps(descriptors, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
-    return {
+    basic = {
         "algorithm_inputs": {"descriptor_rows": descriptors},
         "algorithm_input_provenance": {
             "workbook": workbook.name, "workbook_sha256": workbook_sha, "sheet": "PhysicochemicalSpace",
@@ -99,6 +111,20 @@ def _andrade_inputs(project: core.Project, protocol: dict, source_dir: Path | No
             "formulations": len(keys), "roles": ["train", "dev"],
         },
     }
+    inputs = {ANDRADE_ALGORITHM: basic} if ANDRADE_ALGORITHM in paths else {}
+    if ANDRADE_FULL_ALGORITHM in paths:
+        curve_workbook = (source_dir / "ViscTempData.xlsx").resolve()
+        curve_sha = core.sha256_file(curve_workbook)
+        if curve_sha != SOURCE_SHA256[curve_workbook.name]:
+            raise core.WorkbenchError("Andrade 原始曲线工作簿与论文固定版本的 SHA-256 不一致", 2)
+        inputs[ANDRADE_FULL_ALGORITHM] = {
+            "algorithm_inputs": {**basic["algorithm_inputs"], "curve_workbook": curve_workbook},
+            "algorithm_input_provenance": {
+                **basic["algorithm_input_provenance"], "curve_workbook": curve_workbook.name,
+                "curve_workbook_sha256": curve_sha, "curve_roles": ["train"],
+            },
+        }
+    return inputs
 
 
 def _run_round(project: core.Project, contract: dict, protocol: dict, config: dict,
@@ -114,7 +140,7 @@ def _run_round(project: core.Project, contract: dict, protocol: dict, config: di
         if any(not math.isfinite(value) or value <= 0 for value in train_targets):
             raise core.WorkbenchError("黏度取自然对数要求训练组目标为有限正数", 2)
     runtime = {}
-    if algorithm_path == ANDRADE_ALGORITHM:
+    if algorithm_path in ANDRADE_ALGORITHMS:
         if andrade_inputs is None:
             raise core.WorkbenchError("Andrade 轮次缺少已校验的理化描述符", 2)
         runtime = andrade_inputs
@@ -167,8 +193,12 @@ def _collect_round(project: core.Project, protocol: dict, config: dict, summary:
     if config["family"] == "custom" and (not source or source["git_sha"] != git_sha
                                          or source["module_path"] != config.get("algorithm_path", ALGORITHM)):
         raise core.WorkbenchError("算法来源与案例 Git 提交不一致", 2)
-    if config.get("algorithm_path") == ANDRADE_ALGORITHM and not summary.get("algorithm_inputs"):
-        raise core.WorkbenchError("Andrade 轮次缺少理化描述符的来源记录", 2)
+    input_provenance = summary.get("algorithm_inputs", {})
+    if config.get("algorithm_path") in ANDRADE_ALGORITHMS and not input_provenance:
+        raise core.WorkbenchError("Andrade 轮次缺少模型输入的来源记录", 2)
+    if (config.get("algorithm_path") == ANDRADE_FULL_ALGORITHM
+            and not input_provenance.get("curve_workbook_sha256")):
+        raise core.WorkbenchError("完整曲线轮次缺少原始曲线的校验值", 2)
     scores = {role: _role_scores(rows) for role, rows in by_role.items()}
     model = core.read_json(run_dir / "model_manifest.json")
     run = {
@@ -183,8 +213,8 @@ def _collect_round(project: core.Project, protocol: dict, config: dict, summary:
         "prediction_sha256": {role: _prediction_digest(rows) for role, rows in by_role.items()},
         "verified_holdout_rows": verification["rows"],
     }
-    if "algorithm_inputs" in summary:
-        run["algorithm_inputs"] = evidence["algorithm_inputs"] = summary["algorithm_inputs"]
+    if input_provenance:
+        run["algorithm_inputs"] = evidence["algorithm_inputs"] = input_provenance
     return run, evidence
 
 
@@ -207,8 +237,8 @@ def run_case(csv_path: Path, provenance_path: Path, projects_root: Path, *, sour
         raise core.WorkbenchError("登记的样本数或字段与论文数据制备记录不一致", 2)
     core.write_json(project.path("data", "source-provenance.json"), provenance)
     protocol = core.freeze_split(project, dataset, strategy="group", seed=42, folds=5)
-    configs = ROUNDS if source_dir is not None else ROUNDS[:-1]
-    inputs = _andrade_inputs(project, protocol, source_dir) if source_dir is not None else None
+    configs = ROUNDS if source_dir is not None else ROUNDS[:3]
+    inputs = _andrade_inputs(project, protocol, source_dir, configs)
     contract = core.propose_contract(project, {
         "dataset_id": dataset["dataset_id"], "target": dataset["target"], "primary_metric": "rmse",
         "direction": "minimize", "metric_version": metrics.spec("rmse").metric_version,
@@ -220,7 +250,8 @@ def run_case(csv_path: Path, provenance_path: Path, projects_root: Path, *, sour
         project, contract["contract_id"], approver="Codex",
         note="按用户指令执行首个真实案例。项目内比较使用同一冻结分组协议，最终测试集保留。",
     )
-    completed = [_run_round(project, contract, protocol, config, git_sha, andrade_inputs=inputs)
+    completed = [_run_round(project, contract, protocol, config, git_sha,
+                            andrade_inputs=inputs.get(config.get("algorithm_path")))
                  for config in configs]
     _publish_comparison(project, git_sha, provenance, dataset, protocol, contract, completed)
     return project.root
@@ -260,10 +291,11 @@ def _extend_locked(project: core.Project, git_sha: str, source_dir: Path | None)
                     raise core.WorkbenchError(f"同一冻结协议发现重复轮次 {round_id}", 2)
                 summaries[round_id] = summary
 
-    include_andrade = source_dir is not None or ROUNDS[-1]["round_id"] in summaries
-    configs = ROUNDS if include_andrade else ROUNDS[:-1]
-    inputs = (_andrade_inputs(project, protocol, source_dir)
-              if include_andrade and ROUNDS[-1]["round_id"] not in summaries else None)
+    # Keep already registered Andrade rounds when refreshing an existing project without source files.
+    latest = max((i for i, config in enumerate(ROUNDS, 1) if config["round_id"] in summaries), default=0)
+    configs = ROUNDS if source_dir is not None else ROUNDS[:max(3, latest)]
+    inputs = _andrade_inputs(project, protocol, source_dir,
+                             [config for config in configs if config["round_id"] not in summaries])
     completed = []
     for index, config in enumerate(configs):
         summary = summaries.get(config["round_id"])
@@ -285,7 +317,8 @@ def _extend_locked(project: core.Project, git_sha: str, source_dir: Path | None)
                     project, contract["contract_id"], approver="Codex",
                     note=f"按用户指令追加{config['label']}。沿用既有冻结协议，最终测试组保留。",
                 )
-            item = _run_round(project, contract, protocol, config, git_sha, andrade_inputs=inputs)
+            item = _run_round(project, contract, protocol, config, git_sha,
+                              andrade_inputs=inputs.get(config.get("algorithm_path")))
         completed.append(item)
     _publish_comparison(project, git_sha, provenance, dataset, protocol, contract, completed)
     return project.root
@@ -361,8 +394,8 @@ def _export(project: core.Project, git_sha: str, provenance: dict, dataset: dict
                 })
             lock = [f"{name}=={importlib.metadata.version(name)}" for name in DEPENDENCIES]
             add("requirements-lock.txt", ("\n".join(lock) + "\n").encode("utf-8"))
-            include_andrade = any(row["config"].get("algorithm_path") == ANDRADE_ALGORITHM for row in rounds)
-            add("README.md", _readme(git_sha, provenance, include_andrade=include_andrade).encode("utf-8"))
+            model_paths = {row["config"].get("algorithm_path") for row in rounds}
+            add("README.md", _readme(git_sha, provenance, model_paths=model_paths).encode("utf-8"))
             metadata = {
                 "schema_version": 2, "git_sha": git_sha, "python": platform.python_version(),
                 "dataset_id": dataset["dataset_id"], "protocol_id": protocol["protocol_id"],
@@ -374,13 +407,19 @@ def _export(project: core.Project, git_sha: str, provenance: dict, dataset: dict
     return archive
 
 
-def _readme(git_sha: str, provenance: dict, *, include_andrade: bool) -> str:
+def _readme(git_sha: str, provenance: dict, *, model_paths: set[str | None]) -> str:
+    include_andrade = bool(model_paths & ANDRADE_ALGORITHMS)
     source_flag = " --source-dir /path/to/workbooks" if include_andrade else ""
     descriptor_note = (
         "Andrade 轮次通过 `--source-dir` 读取固定版本 `FeatureSpaces.xlsx` 的理化描述符。"
-        "每个训练折从本项目登记的五个实测点拟合各配方的 A/B。"
+        "第 4 轮在训练折内用每个配方的五个登记点拟合 A/B。"
         "工作簿中的 B 列不作为模型输入。\n\n"
     ) if include_andrade else ""
+    if ANDRADE_FULL_ALGORITHM in model_paths:
+        descriptor_note += (
+            "第 5 轮使用 `ViscTempData.xlsx` 中每个训练配方的完整曲线拟合 A/B，"
+            "沿用第 4 轮的 GPR、预测用 A、理化描述符及冻结验证划分。\n\n"
+        )
     return f"""# PU 预聚体黏度案例复现包
 
 论文 DOI [{provenance['paper']['doi']}]({provenance['paper']['url']})
@@ -428,8 +467,8 @@ def replay(bundle_root: Path, csv_path: Path, output: Path, *, source_dir: Path 
     contracts = {contract_id: core.require_approved(original, contract_id)
                  for contract_id in manifest.get("contract_ids", [manifest["contract_id"]])}
     reference = core.read_json(bundle_root / "case" / "rounds.json")["rounds"]
-    andrade_record = next((row for row in reference if row["config"].get("algorithm_path") == ANDRADE_ALGORITHM), None)
-    if andrade_record is not None and source_dir is None:
+    configs = [row["config"] for row in reference]
+    if any(config.get("algorithm_path") in ANDRADE_ALGORITHMS for config in configs) and source_dir is None:
         raise core.WorkbenchError("此复现包包含 Andrade 轮次，请通过 --source-dir 提供原版工作簿", 2)
     output.mkdir(parents=True)
     for relative in _case_paths(dataset, protocol, list(contracts)):
@@ -440,9 +479,12 @@ def replay(bundle_root: Path, csv_path: Path, output: Path, *, source_dir: Path 
     raw_path = project.path(dataset["raw_path"])
     raw_path.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(csv_path, raw_path)
-    inputs = _andrade_inputs(project, protocol, source_dir) if andrade_record is not None else None
-    if inputs is not None and inputs["algorithm_input_provenance"] != andrade_record.get("algorithm_inputs"):
-        raise core.WorkbenchError("Andrade 理化描述符与复现记录不一致", 2)
+    inputs = _andrade_inputs(project, protocol, source_dir, configs)
+    for expected in reference:
+        config = expected["config"]
+        runtime = inputs.get(config.get("algorithm_path"))
+        if runtime is not None and runtime["algorithm_input_provenance"] != expected.get("algorithm_inputs"):
+            raise core.WorkbenchError(f"{config['label']} 的模型输入与复现记录不一致", 2)
     checks = []
     for expected in reference:
         config = expected["config"]
@@ -451,7 +493,7 @@ def replay(bundle_root: Path, csv_path: Path, output: Path, *, source_dir: Path 
                        else f"{config['round_id']}.algorithm-bundle.json")
         _, actual = _run_round(
             project, contract, protocol, config, expected.get("git_commit", manifest["git_sha"]),
-            bundle=bundle_root / "source" / bundle_name, andrade_inputs=inputs,
+            bundle=bundle_root / "source" / bundle_name, andrade_inputs=inputs.get(config.get("algorithm_path")),
         )
         scores_match = all(
             math.isclose(actual["metrics"][role][name], value, rel_tol=1e-9, abs_tol=1e-9)
