@@ -17,6 +17,7 @@ from pathlib import Path
 
 from . import core
 from . import metrics as metrics_module
+from . import algorithms
 
 FAMILIES = ("dummy_mean", "ridge", "random_forest", "hist_gradient_boosting")
 
@@ -35,7 +36,6 @@ def _imports():
         from sklearn.ensemble import HistGradientBoostingRegressor, RandomForestRegressor  # type: ignore
         from sklearn.impute import SimpleImputer  # type: ignore
         from sklearn.linear_model import Ridge  # type: ignore
-        from sklearn.model_selection import KFold  # type: ignore
         from sklearn.pipeline import Pipeline  # type: ignore
         from sklearn.preprocessing import OneHotEncoder, StandardScaler  # type: ignore
         from sklearn.dummy import DummyRegressor  # type: ignore
@@ -44,7 +44,7 @@ def _imports():
     return dict(joblib=joblib, np=np, pd=pd, sklearn=sklearn, ColumnTransformer=ColumnTransformer,
                 HistGradientBoostingRegressor=HistGradientBoostingRegressor,
                 RandomForestRegressor=RandomForestRegressor, SimpleImputer=SimpleImputer, Ridge=Ridge,
-                KFold=KFold, Pipeline=Pipeline, OneHotEncoder=OneHotEncoder,
+                Pipeline=Pipeline, OneHotEncoder=OneHotEncoder,
                 StandardScaler=StandardScaler, DummyRegressor=DummyRegressor)
 
 
@@ -56,6 +56,7 @@ def environment_record() -> dict:
         "platform": platform.platform(),
         "machine": platform.machine(),
         "numpy": np.__version__,
+        "pandas": modules["pd"].__version__,
         "scikit_learn": sklearn.__version__,
         "joblib": modules["joblib"].__version__,
         "cpu_count": __import__("os").cpu_count(),
@@ -81,7 +82,8 @@ def build_frame(rows: list[dict], numeric_columns: list[str], categorical_column
     return frame.iloc[:, :]
 
 
-def build_pipeline(family: str, params: dict, numeric_columns: list[str], categorical_columns: list[str]):
+def build_pipeline(family: str, params: dict, numeric_columns: list[str], categorical_columns: list[str],
+                   *, estimator_factory=None, seed: int = 42):
     modules = _imports()
     transformers = []
     if numeric_columns:
@@ -96,7 +98,11 @@ def build_pipeline(family: str, params: dict, numeric_columns: list[str], catego
         ]), categorical_columns))
     preprocess = modules["ColumnTransformer"](transformers, remainder="drop")
 
-    if family == "dummy_mean":
+    if family == "custom" and estimator_factory is not None:
+        model = estimator_factory(params=dict(params), seed=seed)
+        if not all(callable(getattr(model, method, None)) for method in ("fit", "predict")):
+            raise RunnerError("自定义算法的 build_estimator 须返回支持 fit 和 predict 的估计器", 2)
+    elif family == "dummy_mean":
         model = modules["DummyRegressor"](strategy="mean")
     elif family == "ridge":
         model = modules["Ridge"](alpha=float(params.get("alpha", 1.0)), random_state=None)
@@ -141,18 +147,44 @@ def _metric_block(name: str, y_true: list[float], y_pred: list[float]) -> dict:
     return scored
 
 
+def _predict(pipeline, inputs, np) -> list[float]:
+    predictions = np.asarray(pipeline.predict(inputs), dtype=float)
+    if predictions.shape != (len(inputs),) or not np.isfinite(predictions).all():
+        raise RunnerError("预测结果须为与样本逐行对应的一维有限数值", 2)
+    return predictions.tolist()
+
+
 def run_baseline(project: core.Project, contract_id: str, protocol_id: str, *, family: str,
-                 params: dict | None = None, seed: int = 42, max_runs: int | None = None) -> dict:
+                 params: dict | None = None, seed: int = 42, max_runs: int | None = None,
+                 algorithm_path: str | Path | None = None, algorithm_bundle: str | Path | None = None,
+                 round_id: str | None = None, parent_round_id: str | None = None,
+                 changes: list | dict | None = None) -> dict:
     """执行一次基线运行；返回 run_summary（含 run_id 与产物清单）。"""
+    if params is not None and not isinstance(params, dict):
+        raise RunnerError("算法参数必须是 JSON 对象", 2)
     params = dict(params or {})
-    params.setdefault("seed", seed)
+    if family == "custom":
+        if "seed" in params:
+            raise RunnerError("自定义算法的种子须单独通过 seed 传入", 2)
+    else:
+        if family not in FAMILIES or algorithm_path is not None or algorithm_bundle is not None:
+            raise RunnerError("请选择内置算法家族，或为 custom 提供已校验源码", 2)
+        params.setdefault("seed", seed)
+    if changes is not None and not isinstance(changes, (dict, list)):
+        raise RunnerError("轮次变化必须是 JSON 列表或对象", 2)
     contract = core.require_approved(project, contract_id)
+    if contract["protocol_id"] != protocol_id:
+        raise RunnerError("提交的切分协议不是合同批准的 protocol_id", 2)
     protocol = core.load_protocol(project, protocol_id)
-    if protocol["dataset_id"] != contract["dataset_id"]:
+    if protocol.get("protocol_id") != protocol_id or protocol["dataset_id"] != contract["dataset_id"]:
         raise RunnerError("合同与协议指向不同数据集，拒绝执行", 2)
+    if contract.get("approved_protocol_sha256") not in (None, protocol.get("content_sha256")):
+        raise RunnerError("切分协议与批准时的哈希不一致", 2)
     dataset = core.load_dataset(project, contract["dataset_id"])
-    assignments = core.load_assignments(project, protocol_id)
-    rows = core.dataset_rows(project, dataset)
+    if dataset["target"] != contract["target"]:
+        raise RunnerError("数据目标列与批准的合同不一致", 2)
+    rows = core.dataset_rows(project, dataset, verify_sha256=True)
+    assignments, inner = core.load_training_split(project, protocol, dataset, rows)
     row_ids = [f"row-{index:05d}" for index in range(len(rows))]
 
     runs = sorted(project.path("runs").glob("run-*"))
@@ -172,46 +204,75 @@ def run_baseline(project: core.Project, contract_id: str, protocol_id: str, *, f
     X_all = build_frame(features, numeric, categorical)
     y_all = np.asarray(targets, dtype=float)
 
+    run_metadata = {"protocol_sha256": protocol["content_sha256"],
+                    "assignments_sha256": protocol["assignments_sha256"],
+                    "dataset_sha256": dataset["sha256"]}
+    for key, value in (("round_id", round_id), ("parent_round_id", parent_round_id), ("changes", changes)):
+        if value is not None:
+            run_metadata[key] = value
+    estimator_factory = None
+    if family == "custom":
+        if contract["module_policy"] in ("none", "builtins_only"):
+            raise RunnerError("当前合同仅允许内置算法", 2)
+        estimator_factory, run_metadata["algorithm"] = algorithms.load_factory(algorithm_path, algorithm_bundle)
+
     run_id = f"run-{uuid.uuid4().hex[:12]}"
     run_dir = project.path("runs", run_id)
     run_dir.mkdir(parents=True, exist_ok=False)
     started = time.time()
+    started_at = core.utc_now()
     core.append_event(project.root, "run.submitted",
                       {"run_id": run_id, "family": family, "contract_id": contract_id,
-                       "protocol_id": protocol_id, "dataset_id": dataset["dataset_id"], "seed": seed})
+                       "protocol_id": protocol_id, "dataset_id": dataset["dataset_id"], "seed": seed,
+                       **run_metadata})
     core.write_json(run_dir / "request.json", {
         "schema_version": core.SCHEMA_VERSION, "run_id": run_id, "family": family, "params": params,
         "seed": seed, "contract_id": contract_id, "protocol_id": protocol_id,
         "dataset_id": dataset["dataset_id"], "primary_metric": contract["primary_metric"],
-        "requested_at": core.utc_now(),
+        "requested_at": started_at, **run_metadata,
     })
 
     folds = int(protocol["folds"])
-    kfold = modules["KFold"](n_splits=folds, shuffle=True, random_state=seed)
     fold_rows, oof = [], []
     primary = contract["primary_metric"]
     secondaries = [name for name in ("mae", "r2") if name != primary]
 
-    for fold_index, (fold_train, fold_valid) in enumerate(kfold.split(np.asarray(train_idx)), start=1):
-        pipeline = build_pipeline(family, params, numeric, categorical)
-        train_positions = [train_idx[i] for i in fold_train]
-        valid_positions = [train_idx[i] for i in fold_valid]
-        pipeline.fit(X_all.iloc[train_positions], y_all[train_positions])
-        predictions = pipeline.predict(X_all.iloc[valid_positions])
-        y_true = [float(y_all[i]) for i in valid_positions]
-        y_pred = [float(value) for value in predictions]
-        entry = {"fold": fold_index, "n_train": len(train_positions), "n_valid": len(valid_positions)}
-        entry[primary] = metrics_module.score(primary, y_true, y_pred)["value"]
-        for name in secondaries:
-            entry[name] = metrics_module.score(name, y_true, y_pred)["value"]
-        fold_rows.append(entry)
-        for position, truth, prediction in zip(valid_positions, y_true, y_pred):
-            oof.append({"row_id": row_ids[position], "role": "train", "fold": fold_index,
-                        "y_true": truth, "y_pred": prediction, "residual": truth - prediction})
+    try:
+        for fold_index in range(1, folds + 1):
+            pipeline = build_pipeline(family, params, numeric, categorical, estimator_factory=estimator_factory, seed=seed)
+            train_positions = [position for position in train_idx if inner[row_ids[position]] != fold_index]
+            valid_positions = [position for position in train_idx if inner[row_ids[position]] == fold_index]
+            pipeline.fit(X_all.iloc[train_positions], y_all[train_positions])
+            y_pred = _predict(pipeline, X_all.iloc[valid_positions], np)
+            y_true = [float(y_all[i]) for i in valid_positions]
+            entry = {"fold": fold_index, "n_train": len(train_positions), "n_valid": len(valid_positions)}
+            entry[primary] = metrics_module.score(primary, y_true, y_pred)["value"]
+            for name in secondaries:
+                entry[name] = metrics_module.score(name, y_true, y_pred)["value"]
+            fold_rows.append(entry)
+            for position, truth, prediction in zip(valid_positions, y_true, y_pred):
+                oof.append({"row_id": row_ids[position], "role": "train", "fold": fold_index,
+                            "y_true": truth, "y_pred": prediction, "residual": truth - prediction})
 
-    pipeline = build_pipeline(family, params, numeric, categorical)
-    pipeline.fit(X_all.iloc[train_idx], y_all[train_idx])
-    dev_pred = [float(value) for value in pipeline.predict(X_all.iloc[dev_idx])]
+        pipeline = build_pipeline(family, params, numeric, categorical, estimator_factory=estimator_factory, seed=seed)
+        pipeline.fit(X_all.iloc[train_idx], y_all[train_idx])
+        dev_pred = _predict(pipeline, X_all.iloc[dev_idx], np)
+        modules["joblib"].dump(pipeline, run_dir / "model.joblib")
+    except Exception as exc:
+        (run_dir / "stderr.log").write_text(str(exc) + "\n", encoding="utf-8")
+        failed = {
+            "schema_version": core.SCHEMA_VERSION, "run_id": run_id, "status": "failed",
+            "family": family, "params": params, "seed": seed, "dataset_id": dataset["dataset_id"],
+            "protocol_id": protocol_id, "contract_id": contract_id, "primary_metric": primary,
+            "primary_value": None, "dev_value": None, "started_at": started_at,
+            "duration_seconds": round(time.time() - started, 3),
+            "validation": {"artifact_complete": False, "smoke_predicted": False, "independently_verified": False},
+            "error": str(exc), "artifacts": [], **run_metadata,
+        }
+        core.write_json(run_dir / "run_summary.json", failed)
+        core.append_event(project.root, "run.failed", failed)
+        _update_leaderboard(project, protocol_id, contract, failed)
+        raise RunnerError(f"运行 {run_id} 失败：{exc}", 2) from exc
     dev_true = [float(y_all[i]) for i in dev_idx]
     dev_rows = [{"row_id": row_ids[i], "role": "dev", "fold": None, "y_true": truth,
                  "y_pred": prediction, "residual": truth - prediction}
@@ -239,7 +300,10 @@ def run_baseline(project: core.Project, contract_id: str, protocol_id: str, *, f
     }
 
     core.write_json(run_dir / "environment.json", environment_record())
-    core.write_json(run_dir / "source_snapshot.json", core.source_snapshot())
+    snapshot = core.source_snapshot()
+    if "algorithm" in run_metadata:
+        snapshot["algorithm"] = run_metadata["algorithm"]
+    core.write_json(run_dir / "source_snapshot.json", snapshot)
     core.write_json(run_dir / "metrics.json", metrics_payload)
     with (run_dir / "fold_metrics.csv").open("w", encoding="utf-8", newline="\n") as handle:
         writer = csv.DictWriter(handle, fieldnames=list(fold_rows[0].keys()))
@@ -249,8 +313,6 @@ def run_baseline(project: core.Project, contract_id: str, protocol_id: str, *, f
         writer = csv.DictWriter(handle, fieldnames=["row_id", "role", "fold", "y_true", "y_pred", "residual"])
         writer.writeheader()
         writer.writerows(oof + dev_rows)
-    modules["joblib"].dump(pipeline, run_dir / "model.joblib")
-
     feature_order = numeric + categorical
     model_manifest = {
         "schema_version": core.SCHEMA_VERSION, "run_id": run_id, "family": family, "params": params,
@@ -261,6 +323,8 @@ def run_baseline(project: core.Project, contract_id: str, protocol_id: str, *, f
         "sklearn_version": modules["sklearn"].__version__,
         "created_at": core.utc_now(),
     }
+    if "algorithm" in run_metadata:
+        model_manifest["algorithm"] = run_metadata["algorithm"]
     core.write_json(run_dir / "model_manifest.json", model_manifest)
     for name, text in (("stdout.log", f"run {run_id} 完成；家族 {family}\n"),
                        ("stderr.log", "")):
@@ -272,9 +336,9 @@ def run_baseline(project: core.Project, contract_id: str, protocol_id: str, *, f
         "dataset_id": dataset["dataset_id"], "protocol_id": protocol_id,
         "contract_id": contract_id, "primary_metric": primary,
         "primary_value": primary_summary["fold_mean"], "dev_value": dev_primary["value"],
-        "started_at": core.utc_now(), "duration_seconds": round(time.time() - started, 3),
+        "started_at": started_at, "duration_seconds": round(time.time() - started, 3),
         "validation": {"artifact_complete": True, "smoke_predicted": True, "independently_verified": False},
-        "artifacts": [],
+        "artifacts": [], **run_metadata,
     }
     artifacts = []
     for path in sorted(run_dir.iterdir()):
@@ -291,7 +355,7 @@ def run_baseline(project: core.Project, contract_id: str, protocol_id: str, *, f
     core.append_event(project.root, "run.completed",
                       {"run_id": run_id, "status": "succeeded", "family": family,
                        "primary_metric": primary, "primary_value": primary_summary["fold_mean"],
-                       "dev_value": dev_primary["value"], "artifacts": len(artifacts)})
+                       "dev_value": dev_primary["value"], "artifacts": len(artifacts), **run_metadata})
     _update_leaderboard(project, protocol_id, contract, run_summary)
     return run_summary
 
@@ -336,23 +400,70 @@ def load_leaderboard(project: core.Project, protocol_id: str, *, valid_only: boo
             "note": "valid_only=True 时只返回通过验证且协议可比的候选" if valid_only else "包含失败/取消/不可比记录"}
 
 
-def verify_run(project: core.Project, run_id: str) -> dict:
-    """独立复算：加载已保存模型，在 dev 行上重新预测并与 metrics.json 比对（新进程执行）。"""
+def _verify_oof(run_dir: Path, rows: dict, inner: dict[str, int], target: str,
+                primary: str, recorded: float | None, tolerance: float) -> dict:
+    """从留档的逐样本预测独立复算折均值，校验行与折来自同一个冻结协议。"""
+    groups = {}
+    seen = set()
+    with (run_dir / "predictions.csv").open("r", encoding="utf-8", newline="") as handle:
+        for row in csv.DictReader(handle):
+            if row["role"] != "train":
+                continue
+            row_id = row["row_id"]
+            fold = inner.get(row_id)
+            if (fold is None or row["fold"] != str(fold) or row_id in seen
+                    or float(row["y_true"]) != float(rows[row_id][target])):
+                return {"ok": False, "recorded": recorded, "recomputed": None}
+            seen.add(row_id)
+            groups.setdefault(fold, []).append((float(row["y_true"]), float(row["y_pred"])))
+    scores = []
+    for values in groups.values():
+        observed, predicted = zip(*values)
+        scores.append(metrics_module.score(primary, list(observed), list(predicted))["value"])
+    recomputed = metrics_module.fold_mean(scores)
+    return {
+        "ok": seen == inner.keys() and recomputed is not None and recorded is not None
+        and abs(recomputed - recorded) <= tolerance,
+        "recorded": recorded, "recomputed": recomputed,
+    }
+
+
+def verify_run(project: core.Project, run_id: str, *, algorithm_path: str | Path | None = None,
+               algorithm_bundle: str | Path | None = None) -> dict:
+    """用模型重算 dev 预测，并从冻结内折的逐样本预测重算折均值。"""
     modules = _imports()
     run_dir = project.path("runs", run_id)
     summary = core.read_json(run_dir / "run_summary.json")
     metrics_payload = core.read_json(run_dir / "metrics.json")
     manifest = core.read_json(run_dir / "model_manifest.json")
     dataset = core.load_dataset(project, summary["dataset_id"])
-    assignments = core.load_assignments(project, summary["protocol_id"])
-    rows = core.dataset_rows(project, dataset)
+    protocol = core.load_protocol(project, summary["protocol_id"])
+    rows = core.dataset_rows(project, dataset, verify_sha256=True)
+    if protocol.get("assignments_sha256"):
+        assignments, inner = core.load_training_split(project, protocol, dataset, rows)
+    else:
+        assignments, inner = core.load_assignments(project, summary["protocol_id"]), {}
     row_ids = [f"row-{index:05d}" for index in range(len(rows))]
     dev = [(i, row) for i, row in enumerate(rows) if assignments.get(row_ids[i]) == "dev"]
     features = [{column: (row.get(column) or None) for column in manifest["feature_columns"]} for _, row in dev]
     y_true = [float(row[dataset["target"]]) for _, row in dev]
     frame = build_frame(features, manifest["numeric_columns"], manifest["categorical_columns"])
-    model = modules["joblib"].load(run_dir / "model.joblib")
-    y_pred = [float(value) for value in model.predict(frame)]
+    algorithm = manifest.get("algorithm")
+    if algorithm is not None and (algorithm_path is not None or algorithm_bundle is not None):
+        algorithms.load_factory(algorithm_path, algorithm_bundle, expected=algorithm)
+    model_path = run_dir / "model.joblib"
+    model_digest = core.sha256_file(model_path)
+    if model_digest != manifest["model_sha256"]:
+        raise RunnerError("已保存模型与登记哈希不一致，无法复算", 2)
+    try:
+        model = modules["joblib"].load(model_path)
+    except ModuleNotFoundError as exc:
+        if algorithm is None or exc.name != algorithms.module_name(algorithm):
+            raise
+        source_path = Path(__file__).resolve().parents[1] / algorithm["module_path"]
+        algorithms.load_factory(source_path, expected=algorithm)
+        model = modules["joblib"].load(model_path)
+    y_pred = _predict(model, frame, modules["np"])
     primary = summary["primary_metric"]
     recomputed = metrics_module.score(primary, y_true, y_pred)
     recorded = metrics_payload["primary"]["dev"]["value"]
@@ -362,10 +473,15 @@ def verify_run(project: core.Project, run_id: str) -> dict:
     report = {"schema_version": core.SCHEMA_VERSION, "run_id": run_id, "verified_at": core.utc_now(),
               "primary_metric": primary, "recorded": recorded, "recomputed": recomputed["value"],
               "tolerance": tolerance, "ok": ok, "rows": len(dev),
-              "model_sha256": core.sha256_file(run_dir / "model.joblib"),
+              "model_sha256": model_digest,
               "expected_model_sha256": manifest["model_sha256"]}
+    if inner:
+        report["fold_mean"] = _verify_oof(run_dir, dict(zip(row_ids, rows)), inner, dataset["target"],
+                                          primary, metrics_payload["primary"]["fold_mean"], tolerance)
+        ok = ok and report["fold_mean"]["ok"]
+        report["ok"] = ok
     core.write_json(run_dir / "verification.json", report)
-    if ok and core.sha256_file(run_dir / "model.joblib") == manifest["model_sha256"]:
+    if ok:
         summary["validation"]["independently_verified"] = True
         core.write_json(run_dir / "run_summary.json", summary)
         _update_leaderboard(project, summary["protocol_id"],

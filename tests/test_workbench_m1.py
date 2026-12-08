@@ -11,6 +11,7 @@ import math
 import os
 from pathlib import Path
 import random
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -74,10 +75,15 @@ class M1EndToEndTests(unittest.TestCase):
 
     def test_group_split_has_no_crossing_groups(self) -> None:
         assignments = core.load_assignments(self.project, self.protocol["protocol_id"])
-        groups = {}
-        for index, row in enumerate(core.dataset_rows(self.project, self.dataset)):
-            groups.setdefault(row["batch"], set()).add(assignments[f"row-{index:05d}"])
-        self.assertTrue(all(len(roles) == 1 for roles in groups.values()))
+        split_file = self.project.path("data", "splits", self.protocol["protocol_id"], "split_assignments.csv")
+        self.assertEqual(core.sha256_file(split_file), self.protocol["assignments_sha256"])
+        with split_file.open(encoding="utf-8", newline="") as handle:
+            groups = {}
+            for row in csv.DictReader(handle):
+                groups.setdefault(row["group_id"], set()).add((row["role"], row["fold"]))
+        self.assertTrue(all(len(placements) == 1 for placements in groups.values()))
+        self.assertEqual({fold for placements in groups.values() for role, fold in placements if role == "train"},
+                         {"1", "2", "3", "4"})
         self.assertEqual(sum(self.protocol["roles"].values()), len(assignments))
 
     def test_time_role_is_refused_instead_of_silently_randomised(self) -> None:
@@ -116,6 +122,18 @@ class M1EndToEndTests(unittest.TestCase):
         self.assertEqual(draft["status"], "proposed")
         with self.assertRaises(core.WorkbenchError):
             runner.run_baseline(self.project, draft["contract_id"], self.protocol["protocol_id"], family="ridge")
+
+    def test_run_rejects_other_protocol_even_on_same_dataset(self) -> None:
+        other = core.freeze_split(self.project, self.dataset, strategy="group", folds=4, seed=42)
+        with self.assertRaisesRegex(core.WorkbenchError, "protocol_id"):
+            runner.run_baseline(self.project, self.contract["contract_id"], other["protocol_id"], family="ridge")
+        self.assertEqual(list(self.project.path("runs").iterdir()), [])
+
+    def test_run_rejects_modified_assignment(self) -> None:
+        split_file = self.project.path("data", "splits", self.protocol["protocol_id"], "split_assignments.csv")
+        split_file.write_bytes(split_file.read_bytes() + b"\n")
+        with self.assertRaisesRegex(core.WorkbenchError, "分配哈希不一致"):
+            runner.run_baseline(self.project, self.contract["contract_id"], self.protocol["protocol_id"], family="ridge")
 
     # ---------- 真实训练与产物 ----------
 
@@ -162,6 +180,17 @@ class M1EndToEndTests(unittest.TestCase):
         self.assertEqual(len(train_rows), sum(1 for role in assignments.values() if role == "train"))
         self.assertEqual(len(dev_rows), sum(1 for role in assignments.values() if role == "dev"))
         self.assertTrue(all(row["fold"] for row in train_rows))
+        self.assertFalse(any(row["role"] == "test" for row in rows))
+
+    def test_candidates_use_identical_folds_when_model_seeds_differ(self) -> None:
+        maps = []
+        for family, seed in (("dummy_mean", 7), ("ridge", 212)):
+            summary = runner.run_baseline(self.project, self.contract["contract_id"], self.protocol["protocol_id"],
+                                          family=family, seed=seed)
+            path = self.project.path("runs", summary["run_id"], "predictions.csv")
+            with path.open(encoding="utf-8", newline="") as handle:
+                maps.append({row["row_id"]: row["fold"] for row in csv.DictReader(handle) if row["role"] == "train"})
+        self.assertEqual(maps[0], maps[1])
 
     # ---------- 复算、榜单与模型包 ----------
 
@@ -170,6 +199,8 @@ class M1EndToEndTests(unittest.TestCase):
                                       family="ridge")
         report = runner.verify_run(self.project, summary["run_id"])
         self.assertTrue(report["ok"], report)
+        self.assertTrue(report["fold_mean"]["ok"])
+        self.assertAlmostEqual(report["fold_mean"]["recorded"], report["fold_mean"]["recomputed"], places=10)
         self.assertAlmostEqual(report["recorded"], report["recomputed"], places=10)
         updated = core.read_json(self.project.path("runs", summary["run_id"]) / "run_summary.json")
         self.assertTrue(updated["validation"]["independently_verified"])
@@ -226,6 +257,58 @@ class M1EndToEndTests(unittest.TestCase):
         self.assertIn('data-artifact="metrics.json"', text)
         self.assertIn("证据索引", text)
         self.assertIn(self.dataset["dataset_id"], text)
+
+    @unittest.skipUnless(shutil.which("git"), "Git 不可用")
+    def test_custom_algorithm_uses_committed_git_and_refuses_dirty_source(self) -> None:
+        repo = Path(self.temp.name) / "source"
+        repo.mkdir()
+        source = repo / "forest.py"
+        shutil.copyfile(ROOT / "workbench" / "algorithms" / "random_forest.py", source)
+        git = ["git", "-C", str(repo)]
+        subprocess.run(git + ["init", "-q"], check=True, capture_output=True)
+        subprocess.run(git + ["add", "forest.py"], check=True, capture_output=True)
+        subprocess.run(git + ["-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+                             "commit", "-qm", "algorithm"], check=True, capture_output=True)
+        commit = subprocess.check_output(git + ["rev-parse", "HEAD"], text=True).strip()
+        blob = subprocess.check_output(git + ["cat-file", "blob", commit + ":forest.py"])
+        summary = runner.run_baseline(self.project, self.contract["contract_id"], self.protocol["protocol_id"],
+                                      family="custom", params={"n_estimators": 6}, algorithm_path=source,
+                                      round_id="round-2", parent_round_id="round-1", changes=["model"])
+        self.assertEqual(summary["algorithm"], {"git_sha": commit, "module_path": "forest.py",
+                                                "source_sha256": core.sha256_bytes(blob), "source": "git",
+                                                "api_version": 1})
+        request = core.read_json(self.project.path("runs", summary["run_id"], "request.json"))
+        self.assertEqual(request["algorithm"], summary["algorithm"])
+        self.assertEqual(request["round_id"], "round-2")
+        self.assertEqual(request["parent_round_id"], "round-1")
+        self.assertEqual(request["changes"], ["model"])
+        source.write_bytes(source.read_bytes() + b"\n# dirty\n")
+        with self.assertRaisesRegex(core.WorkbenchError, "未提交改动"):
+            runner.run_baseline(self.project, self.contract["contract_id"], self.protocol["protocol_id"],
+                                family="custom", algorithm_path=source)
+
+    def test_custom_bundle_via_cli_runs_without_git_and_verifies_manifest(self) -> None:
+        bundle = Path(self.temp.name) / "bundle"
+        bundle.mkdir()
+        source = bundle / "forest.py"
+        shutil.copyfile(ROOT / "workbench" / "algorithms" / "random_forest.py", source)
+        manifest = bundle / "algorithm.json"
+        core.write_json(manifest, {"git_sha": "a" * 40, "module_path": "forest.py",
+                                   "source_sha256": core.sha256_file(source)})
+        command = [sys.executable, "-B", "-m", "workbench", "run.submit", "--project", str(self.project.root),
+                   "--contract", self.contract["contract_id"], "--protocol", self.protocol["protocol_id"],
+                   "--algorithm-bundle", str(manifest), "--params", '{"n_estimators": 6}']
+        result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, encoding="utf-8", timeout=120)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        run_id = json.loads(result.stdout)["run_id"]
+        summary = core.read_json(self.project.path("runs", run_id, "run_summary.json"))
+        self.assertEqual(summary["algorithm"]["source"], "bundle")
+        self.assertEqual(summary["algorithm"]["git_sha"], "a" * 40)
+        self.assertTrue(runner.verify_run(self.project, run_id)["ok"])
+        source.write_bytes(source.read_bytes() + b"\n# altered\n")
+        with self.assertRaisesRegex(core.WorkbenchError, "源码与清单 SHA-256 不匹配"):
+            runner.run_baseline(self.project, self.contract["contract_id"], self.protocol["protocol_id"],
+                                family="custom", algorithm_bundle=manifest)
 
 
 if __name__ == "__main__":

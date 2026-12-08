@@ -14,19 +14,31 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import secrets
 import sys
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from io import BytesIO
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
+from zipfile import BadZipFile, ZipFile
 
 FRONTEND = Path(__file__).resolve().parent
 WORKSPACE = FRONTEND.parent
 SESSIONS = FRONTEND / "sessions"
 PROJECTS = []
+WORKBENCH_PROJECT: Path | None = None
+COMPARISON_FILE = "comparison.json"
+REPRODUCTION_FILE = "pu-viscosity-repro.zip"
+REPRODUCTION_MODULE = "workbench/algorithms/random_forest.py"
+WORKBENCH_ROUTES = {
+    "/api/workbench/comparison": "comparison",
+    f"/api/workbench/{REPRODUCTION_FILE}": "archive",
+    "/api/workbench/module-source": "source",
+}
 
 # 案例标题含中文：在 GBK 等本地代码页的控制台上直接 print 会乱码或抛错，
 # 统一把标准输出切换为 UTF-8（可重定向），旧接口不可用时静默跳过。
@@ -309,6 +321,49 @@ def reconstruct_case(events: list[dict]) -> dict:
 
 # ------------------------- HTTP 服务 -------------------------
 
+def _workbench_artifact(root: Path, name: str) -> Path:
+    """只解析配置项目的固定交付物，拒绝重定向的目录或文件。"""
+    expected = root / "deliverables" / name
+    if expected.resolve(strict=True) != expected or not expected.is_file():
+        raise FileNotFoundError(name)
+    return expected
+
+
+def _workbench_comparison(root: Path) -> dict:
+    document = json.loads(_workbench_artifact(root, COMPARISON_FILE).read_text(encoding="utf-8"))
+    if (
+        not isinstance(document, dict)
+        or document.get("schema_version") != 1
+        or not all(isinstance(document.get(key), dict) for key in ("project", "dataset", "protocol"))
+        or not isinstance(document.get("runs"), list)
+        or not all(isinstance(run, dict) for run in document["runs"])
+    ):
+        raise ValueError("unsupported comparison")
+    return document
+
+
+def _workbench_module_source(comparison: dict, archive_bytes: bytes) -> dict:
+    member = f"source/{REPRODUCTION_MODULE}"
+    hashes = set()
+    for run in comparison["runs"]:
+        algorithm = run.get("algorithm")
+        if isinstance(algorithm, dict) and algorithm.get("path") in (REPRODUCTION_MODULE, member):
+            checksum = algorithm.get("sha256")
+            if isinstance(checksum, str):
+                hashes.add(checksum.lower())
+    if not hashes:
+        raise FileNotFoundError(member)
+    with ZipFile(BytesIO(archive_bytes)) as archive:
+        entries = [entry for entry in archive.infolist() if entry.filename == member]
+        if len(entries) != 1 or entries[0].file_size > 256 * 1024:
+            raise ValueError("invalid module entry")
+        source = archive.read(entries[0])
+    checksum = hashlib.sha256(source).hexdigest()
+    if checksum not in hashes:
+        raise ValueError("mismatched module checksum")
+    return {"path": REPRODUCTION_MODULE, "sha256": checksum, "source": source.decode("utf-8")}
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):  # 静默日志
         pass
@@ -327,12 +382,19 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(body)
 
     def do_GET(self):
-        path = urlparse(self.path).path
+        parsed = urlparse(self.path)
+        path = parsed.path
         if path in ("/", "/index.html"):
             return self._send(200, (FRONTEND / "index.html").read_bytes(), "text/html; charset=utf-8")
-        if path in ("/app.js", "/styles.css"):
+        if path == "/viscosity":
+            return self._send(200, (FRONTEND / "viscosity.html").read_bytes(), "text/html; charset=utf-8")
+        if path in ("/app.js", "/styles.css", "/viscosity.js", "/viscosity.css"):
             ctype = "application/javascript; charset=utf-8" if path.endswith(".js") else "text/css; charset=utf-8"
             return self._send(200, (FRONTEND / path.lstrip("/")).read_bytes(), ctype)
+        if path in WORKBENCH_ROUTES:
+            if parsed.query or parsed.params:
+                return self._send(404, b'{"error":"not found"}')
+            return self._send_workbench_project(artifact=WORKBENCH_ROUTES[path])
         if path == "/api/cases":
             cases = []
             for m in CASE_META:
@@ -413,6 +475,70 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(404, b'{"error":"not found"}')
         return self._send(404, b'{"error":"not found"}')
 
+    def _send_workbench_project(self, *, artifact: str) -> None:
+        def respond(code: int, body: dict) -> None:
+            return self._send(
+                code, json.dumps(body, ensure_ascii=False).encode("utf-8"),
+                extra_headers={"Cache-Control": "no-store"},
+            )
+
+        hostnames = ("127.0.0.1", "localhost", "[::1]")
+        authorities = {*hostnames, *(f"{name}:{self.server.server_port}" for name in hostnames)}
+        hosts = self.headers.get_all("Host", [])
+        origin = self.headers.get("Origin")
+        if (
+            len(hosts) != 1 or hosts[0].lower() not in authorities
+            or (origin and origin.lower() != f"http://{hosts[0].lower()}")
+            or self.headers.get("Sec-Fetch-Site") not in (None, "none", "same-origin")
+        ):
+            return respond(403, {"error": "工作台交付物仅向本机同源页面开放。"})
+        if WORKBENCH_PROJECT is None:
+            if artifact != "comparison":
+                return respond(404, {"error": "尚未配置工作台项目。"})
+            return respond(200, {"configured": False, "ready": False, "message": "请使用 --workbench-project 指定项目目录。"})
+        try:
+            comparison = _workbench_comparison(WORKBENCH_PROJECT)
+        except FileNotFoundError:
+            if artifact != "comparison":
+                return respond(404, {"error": "尚未生成项目对比数据。"})
+            return respond(200, {"configured": True, "ready": False, "message": "项目的实验对比数据尚未生成。"})
+        except (OSError, ValueError, RuntimeError):
+            return respond(503, {"error": "项目对比数据暂不可读，或格式版本不受支持。"})
+        reproduction = comparison.get("reproduction")
+        checksum = reproduction.get("sha256") if isinstance(reproduction, dict) and reproduction.get("filename") == REPRODUCTION_FILE else None
+        archive = None
+        if isinstance(checksum, str) and len(checksum) == 64:
+            try:
+                archive = _workbench_artifact(WORKBENCH_PROJECT, REPRODUCTION_FILE)
+            except (OSError, RuntimeError):
+                pass
+        if artifact == "comparison":
+            return respond(200, {
+                "configured": True,
+                "ready": True,
+                "comparison": comparison,
+                "reproduction_available": archive is not None,
+            })
+        if archive is None:
+            return respond(404, {"error": "复现包尚未生成。"})
+        try:
+            body = archive.read_bytes()
+        except OSError:
+            return respond(503, {"error": "复现包暂不可读。"})
+        if hashlib.sha256(body).hexdigest() != checksum.lower():
+            return respond(409, {"error": "复现包与登记的 SHA-256 不一致。"})
+        if artifact == "source":
+            try:
+                return respond(200, _workbench_module_source(comparison, body))
+            except FileNotFoundError:
+                return respond(404, {"error": "本项目未登记可查看的算法源码。"})
+            except (BadZipFile, OSError, RuntimeError, ValueError):
+                return respond(409, {"error": "归档源码不可读，或与登记的模块 SHA-256 不一致。"})
+        return self._send(200, body, "application/zip", {
+            "Cache-Control": "no-store",
+            "Content-Disposition": f'attachment; filename="{REPRODUCTION_FILE}"',
+        })
+
     def _drain_body(self) -> None:
         """排空未读取的请求体，避免拒绝方法时连接被重置（Windows 下表现为 WinError 10053）。"""
         try:
@@ -483,6 +609,12 @@ if __name__ == "__main__":
             elif item.startswith("--project="):
                 projects.append(item.split("=", 1)[1])
                 index += 1
+            elif item == "--workbench-project" and index + 1 < len(argv):
+                WORKBENCH_PROJECT = Path(argv[index + 1]).resolve()
+                index += 2
+            elif item.startswith("--workbench-project=") and item.split("=", 1)[1]:
+                WORKBENCH_PROJECT = Path(item.split("=", 1)[1]).resolve()
+                index += 1
             elif item in ("--port", "-p") and index + 1 < len(argv):
                 port = int(argv[index + 1])
                 index += 2
@@ -490,7 +622,7 @@ if __name__ == "__main__":
                 port = int(item)
                 index += 1
             elif item in ("-h", "--help"):
-                print("用法: python frontend/server.py [端口] [--project <MMS 项目目录>]...")
+                print("用法: python frontend/server.py [端口] [--project <MMS 项目目录>]... [--workbench-project <工作台项目目录>]")
                 raise SystemExit(0)
             else:
                 raise SystemExit(f"未知参数：{item}")
@@ -501,4 +633,6 @@ if __name__ == "__main__":
         print(f"只读工作台已启动：http://127.0.0.1:{port}", flush=True)
         if projects:
             print("MMS 项目视图：" + "；".join(Path(p).name for p in projects), flush=True)
+        if WORKBENCH_PROJECT is not None:
+            print(f"PU 黏度对比：http://127.0.0.1:{port}/viscosity", flush=True)
         ThreadingHTTPServer(("127.0.0.1", port), Handler).serve_forever()

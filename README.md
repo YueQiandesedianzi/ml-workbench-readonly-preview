@@ -35,6 +35,21 @@ Windows 可直接运行 `frontend/start_server.bat`，其他平台把 `python` �
 `#project` 直达门禁视图（需服务以 `--project` 启动）；刷新、前进/后退与分享链接都会保留当前视图。
 顶栏「使用指南」弹窗说明三档阅读顺序（趋势 → 轮次 → 事件账本）与“已复算”等术语的边界。
 
+### 运行 PU 预聚体黏度案例
+
+从[作者固定版本仓库](https://github.com/joepugar/viscosity-modeling/tree/57ede2b22f964a99d6467d627236c37d0a7231d2)取得
+`FeatureSpaces.xlsx` 和 `ViscTempData.xlsx`，放入本地 `workbooks`。安装运行依赖后，在仓库根目录执行下列命令。
+
+```text
+python -m pip install -r requirements.txt openpyxl
+python -m scripts.prepare_pu_viscosity --source-dir workbooks --output-csv projects/viscosity.csv --provenance projects/viscosity-provenance.json
+python -m workbench.pu_viscosity run --csv projects/viscosity.csv --provenance projects/viscosity-provenance.json --projects-root projects
+python frontend/server.py 8769 --workbench-project <上一步输出的项目路径>
+```
+
+打开[项目对比页](http://127.0.0.1:8769/viscosity)。页面沿固定步骤显示两轮替换内容，勾选轮次即可切换图线，
+可展开查看实际导入的随机森林源码，也可下载附有独立回放说明的 ZIP。每轮保留配置、证据和 Git 引用，算法代码由 Git 管理。
+
 ---
 
 ## 这是什么，不是什么

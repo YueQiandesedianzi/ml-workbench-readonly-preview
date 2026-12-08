@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f7f7f2">
+  <title>PU 黏度实验对比 · 机器学习建模工作台</title>
+  <link rel="stylesheet" href="/viscosity.css">
+  <script defer src="/viscosity.js"></script>
+</head>
+<body>
+  <header class="mast">
+    <div class="wrap mast-inner">
+      <strong>机器学习建模探索工作台</strong>
+      <a href="/">案例回放</a>
+    </div>
+  </header>
+  <main class="wrap">
+    <header class="project-head">
+      <div>
+        <p class="context">材料回归 · 工作台项目</p>
+        <h1 id="project-title">PU 黏度实验对比</h1>
+        <p id="project-provenance" class="muted"></p>
+      </div>
+      <a id="package-link" class="download" href="/api/workbench/pu-viscosity-repro.zip" hidden>下载复现包</a>
+    </header>
+    <section id="load-state" class="panel" aria-label="项目读取状态">
+      <p id="load-message" role="status">正在读取已生成的项目交付物…</p>
+      <button id="reload" type="button" hidden>重新读取</button>
+    </section>
+    <div id="project-content" hidden>
+      <dl class="numbers" id="dataset-summary" aria-label="数据集与划分概要"></dl>
+      <section class="panel" aria-labelledby="workflow-title">
+        <div class="panel-head">
+          <div>
+            <h2 id="workflow-title">建模流程与轮次对照</h2>
+            <p class="muted">固定阶段横向分出各轮记录。浅棕标记相对父轮的积木或参数变更。</p>
+          </div>
+          <fieldset id="round-choices"><legend>显示轮次</legend></fieldset>
+        </div>
+        <div class="table-view" tabindex="0" role="region" aria-label="建模流程与各轮对照，可横向滚动">
+          <table class="workflow" aria-label="固定流程及各轮记录">
+            <thead id="workflow-head"></thead>
+            <tbody id="workflow-body"></tbody>
+          </table>
+        </div>
+      </section>
+      <section class="panel results" aria-labelledby="results-title">
+        <div class="panel-head">
+          <div><h2 id="results-title">实测与预测</h2><p id="evaluation-scope" class="muted"></p></div>
+        </div>
+        <div class="result-layout">
+          <figure>
+            <canvas id="parity-plot" role="img" aria-labelledby="results-title parity-caption">所选实验轮次的实测值与预测值散点图。</canvas>
+            <figcaption id="parity-caption" class="muted" aria-live="polite"></figcaption>
+          </figure>
+          <section class="metric-panel" aria-labelledby="metrics-title">
+            <h3 id="metrics-title">误差对照</h3>
+            <p id="metric-unit" class="muted"></p>
+            <div class="metric-scroll">
+              <table class="metrics">
+                <thead><tr><th scope="col">轮次</th><th scope="col">RMSE</th><th scope="col">MAE</th></tr></thead>
+                <tbody id="metric-rows"></tbody>
+              </table>
+            </div>
+            <p id="metric-empty" class="muted" hidden>勾选轮次以比较误差。</p>
+          </section>
+        </div>
+      </section>
+      <section class="panel" aria-labelledby="evidence-title">
+        <h2 id="evidence-title">验证协议与算法出处</h2>
+        <dl id="project-record" class="records"></dl>
+        <div id="run-records" class="run-records"></div>
+      </section>
+      <section class="panel" aria-labelledby="package-title">
+        <h2 id="package-title">复现包</h2>
+        <p id="package-status" class="muted"></p>
+        <dl id="package-record" class="records"></dl>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

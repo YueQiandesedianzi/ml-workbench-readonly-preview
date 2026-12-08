@@ -92,13 +92,20 @@ def build_parser() -> argparse.ArgumentParser:
     submit.add_argument("--project", required=True)
     submit.add_argument("--contract", required=True)
     submit.add_argument("--protocol", required=True)
-    submit.add_argument("--family", choices=list(runner.FAMILIES), required=True)
+    submit.add_argument("--family", choices=[*runner.FAMILIES, "custom"])
+    submit.add_argument("--algorithm", help="可信 Git 仓库中已提交的 .py 算法模块")
+    submit.add_argument("--algorithm-bundle", help="复现包中的算法源码清单 JSON")
     submit.add_argument("--params", default="{}", help="JSON 参数")
     submit.add_argument("--seed", type=int, default=42)
+    submit.add_argument("--round-id", help="本轮标识")
+    submit.add_argument("--parent-round-id", help="父轮标识")
+    submit.add_argument("--changes", help="本轮变化的 JSON 列表或对象")
 
     verify = sub.add_parser("run.verify", help="独立复算：加载已保存模型重新预测并比对指标")
     verify.add_argument("--project", required=True)
     verify.add_argument("--run", required=True)
+    verify.add_argument("--algorithm", help="自定义类所在的可信源码仓库路径")
+    verify.add_argument("--algorithm-bundle", help="复现包中的算法源码清单 JSON")
 
     show = sub.add_parser("leaderboard.show", help="查看榜单（默认只看有效候选）")
     show.add_argument("--project", required=True)
@@ -175,14 +182,25 @@ def main(argv: list[str] | None = None) -> int:
                     "approved_by": contract["approved_by"]})
         elif args.command == "run.submit":
             project = core.open_project(args.project)
-            summary = runner.run_baseline(project, args.contract, args.protocol, family=args.family,
-                                          params=json.loads(args.params), seed=args.seed)
+            family = args.family or ("custom" if args.algorithm or args.algorithm_bundle else None)
+            if not family:
+                raise core.WorkbenchError("请指定 --family、--algorithm 或 --algorithm-bundle", 2)
+            try:
+                params = json.loads(args.params)
+                changes = json.loads(args.changes) if args.changes is not None else None
+            except ValueError as exc:
+                raise core.WorkbenchError("参数或轮次变化不是合法 JSON：" + str(exc), 2) from exc
+            summary = runner.run_baseline(project, args.contract, args.protocol, family=family,
+                                          params=params, seed=args.seed, algorithm_path=args.algorithm,
+                                          algorithm_bundle=args.algorithm_bundle, round_id=args.round_id,
+                                          parent_round_id=args.parent_round_id, changes=changes)
             _print({"run_id": summary["run_id"], "status": summary["status"],
                     "primary_value": summary["primary_value"], "dev_value": summary["dev_value"],
                     "artifacts": len(summary["artifacts"])})
         elif args.command == "run.verify":
             project = core.open_project(args.project)
-            _print(runner.verify_run(project, args.run))
+            _print(runner.verify_run(project, args.run, algorithm_path=args.algorithm,
+                                     algorithm_bundle=args.algorithm_bundle))
         elif args.command == "leaderboard.show":
             project = core.open_project(args.project)
             board = runner.load_leaderboard(project, args.protocol, valid_only=not args.all)

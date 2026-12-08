@@ -8,10 +8,12 @@ from __future__ import annotations
 
 import csv
 import hashlib
+import io
 import json
 import os
 import re
 import shutil
+import subprocess
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -308,12 +310,27 @@ def load_dataset(project: Project, dataset_id: str) -> dict:
     return read_json(project.path("data", "datasets", f"{dataset_id}.json"))
 
 
-def dataset_rows(project: Project, dataset: dict) -> list[dict]:
-    with (project.root / dataset["raw_path"]).open("r", encoding="utf-8-sig", newline="") as handle:
+def dataset_rows(project: Project, dataset: dict, *, verify_sha256: bool = False) -> list[dict]:
+    path = project.root / dataset["raw_path"]
+    if verify_sha256:
+        payload = path.read_bytes()
+        if sha256_bytes(payload) != dataset["sha256"]:
+            raise WorkbenchError("原始数据副本与登记哈希不一致", 2)
+        return list(csv.DictReader(io.StringIO(payload.decode("utf-8-sig"), newline="")))
+    with path.open("r", encoding="utf-8-sig", newline="") as handle:
         return list(csv.DictReader(handle))
 
 
 # ------------------------- 冻结切分 -------------------------
+
+def _record_hash(record: dict, hash_field: str) -> str:
+    content = {key: value for key, value in record.items() if key != hash_field}
+    return sha256_bytes(json.dumps(content, ensure_ascii=False, sort_keys=True).encode("utf-8"))
+
+
+def _dataset_schema_hash(dataset: dict) -> str:
+    return _record_hash({key: dataset[key] for key in ("sha256", "target", "columns", "roles")}, "")
+
 
 def freeze_split(project: Project, dataset: dict, *, strategy: str, contract_id: str = "pending",
                  seed: int = 42, folds: int = 5, dev_ratio: float = 0.2, test_ratio: float = 0.2) -> dict:
@@ -325,7 +342,7 @@ def freeze_split(project: Project, dataset: dict, *, strategy: str, contract_id:
     if folds < 2:
         raise WorkbenchError("folds 至少为 2", 2)
 
-    rows = dataset_rows(project, dataset)
+    rows = dataset_rows(project, dataset, verify_sha256=True)
     if not rows:
         raise WorkbenchError("数据集为空", 2)
     row_ids = [f"row-{index:05d}" for index in range(len(rows))]
@@ -366,12 +383,29 @@ def freeze_split(project: Project, dataset: dict, *, strategy: str, contract_id:
         if not any(value == role for value in assignment.values()):
             raise WorkbenchError(f"切分后 {role} 角色为空，请调整比例或分组列", 2)
     if strategy == "group":
-        crossing = {}
-        for row_id, group in groups.items():
-            crossing.setdefault(group, set()).add(assignment[row_id])
-        leaked = [group for group, roles in crossing.items() if len(roles) > 1]
-        if leaked:
-            raise WorkbenchError("分组泄漏：同一组出现在多个角色中（" + ", ".join(leaked[:3]) + "）", 2)
+        train_groups = [group for group in group_names if assignment[by_group[group][0]] == "train"]
+        if len(train_groups) < folds:
+            raise WorkbenchError(f"训练组数 {len(train_groups)} 少于 {folds} 个内折", 2)
+        # 优先分配大组。同大小的组沿用种子顺序。
+        fold_sizes = [0] * folds
+        inner = {}
+        for group in sorted(train_groups, key=lambda item: len(by_group[item]), reverse=True):
+            fold = min(range(folds), key=fold_sizes.__getitem__)
+            for row_id in by_group[group]:
+                inner[row_id] = fold + 1
+            fold_sizes[fold] += len(by_group[group])
+    else:
+        train_rows = [row_id for row_id in order if assignment[row_id] == "train"]
+        if len(train_rows) < folds:
+            raise WorkbenchError(f"训练样本数 {len(train_rows)} 少于 {folds} 个内折", 2)
+        inner = {row_id: index % folds + 1 for index, row_id in enumerate(train_rows)}
+
+    assignment_file = io.StringIO(newline="")
+    writer = csv.writer(assignment_file, lineterminator="\n")
+    writer.writerow(["row_id", "group_id", "role", "fold"])
+    for row_id in row_ids:
+        writer.writerow([row_id, groups[row_id] or "", assignment[row_id], inner.get(row_id, "")])
+    assignment_bytes = assignment_file.getvalue().encode("utf-8")
 
     protocol_id = f"proto-{uuid.uuid4().hex[:10]}"
     protocol = {
@@ -389,18 +423,15 @@ def freeze_split(project: Project, dataset: dict, *, strategy: str, contract_id:
         "roles": {role: sum(1 for value in assignment.values() if value == role) for role in FOLD_ROLES},
         "row_count": len(row_ids),
         "status": "FROZEN",
+        "assignments_sha256": sha256_bytes(assignment_bytes),
+        "dataset_schema_sha256": _dataset_schema_hash(dataset),
     }
-    protocol["content_sha256"] = sha256_bytes(json.dumps(
-        {k: v for k, v in protocol.items() if k != "content_sha256"}, ensure_ascii=False, sort_keys=True).encode("utf-8"))
+    protocol["content_sha256"] = _record_hash(protocol, "content_sha256")
 
     split_dir = project.path("data", "splits", protocol_id)
     split_dir.mkdir(parents=True, exist_ok=True)
+    (split_dir / "split_assignments.csv").write_bytes(assignment_bytes)
     write_json(project.path("protocols", f"{protocol_id}.json"), protocol)
-    with (split_dir / "split_assignments.csv").open("w", encoding="utf-8", newline="\n") as handle:
-        writer = csv.writer(handle)
-        writer.writerow(["row_id", "group_id", "role"])
-        for row_id in row_ids:
-            writer.writerow([row_id, groups[row_id] or "", assignment[row_id]])
 
     append_event(project.root, "protocol.frozen",
                  {"protocol_id": protocol_id, "dataset_id": dataset["dataset_id"], "strategy": strategy,
@@ -409,12 +440,58 @@ def freeze_split(project: Project, dataset: dict, *, strategy: str, contract_id:
     return protocol
 
 
-def load_assignments(project: Project, protocol_id: str) -> dict[str, str]:
+def _assignment_rows(project: Project, protocol: dict) -> list[dict]:
+    protocol_id = protocol["protocol_id"]
     path = project.path("data", "splits", protocol_id, "split_assignments.csv")
     if not path.is_file():
         raise WorkbenchError(f"协议 {protocol_id} 没有切分分配文件", 4)
-    with path.open("r", encoding="utf-8", newline="") as handle:
-        return {row["row_id"]: row["role"] for row in csv.DictReader(handle)}
+    payload = path.read_bytes()
+    if protocol.get("assignments_sha256") and sha256_bytes(payload) != protocol["assignments_sha256"]:
+        raise WorkbenchError(f"协议 {protocol_id} 的切分分配哈希不一致", 2)
+    return list(csv.DictReader(io.StringIO(payload.decode("utf-8"), newline="")))
+
+
+def load_assignments(project: Project, protocol_id: str) -> dict[str, str]:
+    return {row["row_id"]: row["role"] for row in _assignment_rows(project, load_protocol(project, protocol_id))}
+
+
+def load_training_split(project: Project, protocol: dict, dataset: dict,
+                        rows: list[dict]) -> tuple[dict[str, str], dict[str, int]]:
+    """读取已冻结的角色和内折，并验证数据行与分组约束。"""
+    if not protocol.get("assignments_sha256"):
+        raise WorkbenchError("历史协议未冻结内折，请重新冻结切分并批准新合同", 2)
+    if protocol.get("content_sha256") != _record_hash(protocol, "content_sha256"):
+        raise WorkbenchError("切分协议内容与登记哈希不一致", 2)
+    if protocol.get("dataset_schema_sha256") != _dataset_schema_hash(dataset):
+        raise WorkbenchError("数据或列角色与冻结协议不一致，请重新冻结切分", 2)
+    records = _assignment_rows(project, protocol)
+    by_id = {record["row_id"]: record for record in records}
+    row_ids = [f"row-{index:05d}" for index in range(len(rows))]
+    if len(by_id) != len(records) or set(by_id) != set(row_ids):
+        raise WorkbenchError("切分分配必须逐行覆盖数据集且样本标识不可重复", 2)
+    roles, inner, group_places = {}, {}, {}
+    for row_id, row in zip(row_ids, rows):
+        record = by_id[row_id]
+        role = record["role"]
+        if role not in FOLD_ROLES:
+            raise WorkbenchError(f"样本 {row_id} 的外层切分角色无效", 2)
+        roles[row_id] = role
+        fold = None
+        if role == "train":
+            try:
+                fold = int(record.get("fold", ""))
+            except (TypeError, ValueError) as exc:
+                raise WorkbenchError(f"训练样本 {row_id} 缺少有效内折", 2) from exc
+            inner[row_id] = fold
+        elif record.get("fold"):
+            raise WorkbenchError(f"非训练样本 {row_id} 不应分配内折", 2)
+        if protocol["strategy"] == "group":
+            group = str(row[protocol["group_column"]])
+            if record.get("group_id") != group or group_places.setdefault(group, (role, fold)) != (role, fold):
+                raise WorkbenchError(f"分组 {group} 未保持相同外层角色和内折", 2)
+    if set(roles.values()) != FOLD_ROLES or set(inner.values()) != set(range(1, protocol["folds"] + 1)):
+        raise WorkbenchError("切分分配的外层角色或内折数量和协议不一致", 2)
+    return roles, inner
 
 
 def load_protocol(project: Project, protocol_id: str) -> dict:
@@ -474,9 +551,14 @@ def approve_contract(project: Project, contract_id: str, *, approver: str, appro
         raise WorkbenchError("批准人不能为空（关键节点必须由人确认）", 2)
     path = project.path("contracts", f"{contract_id}.json")
     contract = read_json(path)
-    if contract.get("content_sha256") != sha256_bytes(json.dumps(
-            {field: contract[field] for field in CONTRACT_FIELDS}, ensure_ascii=False, sort_keys=True).encode("utf-8")):
-        raise WorkbenchError("合同内容与登记哈希不一致，拒绝批准", 2)
+    _check_contract_hash(contract, contract_id)
+    if approve:
+        protocol = load_protocol(project, contract["protocol_id"])
+        if (protocol.get("protocol_id") != contract["protocol_id"] or protocol.get("status") != "FROZEN"
+                or protocol.get("dataset_id") != contract["dataset_id"]
+                or protocol.get("content_sha256") != _record_hash(protocol, "content_sha256")):
+            raise WorkbenchError("合同须绑定到同一数据集的有效冻结协议", 2)
+        contract["approved_protocol_sha256"] = protocol["content_sha256"]
     contract.update({
         "status": "approved" if approve else "rejected",
         "approved_by": approver.strip(),
@@ -499,7 +581,17 @@ def require_approved(project: Project, contract_id: str) -> dict:
     contract = read_json(project.path("contracts", f"{contract_id}.json"))
     if contract.get("status") != "approved":
         raise WorkbenchError(f"合同 {contract_id} 尚未批准，拒绝执行", 2)
+    _check_contract_hash(contract, contract_id)
     return contract
+
+
+def _check_contract_hash(contract: dict, contract_id: str) -> None:
+    if any(field not in contract for field in CONTRACT_FIELDS):
+        raise WorkbenchError("合同缺少登记字段", 2)
+    content_sha256 = _record_hash({field: contract[field] for field in CONTRACT_FIELDS}, "")
+    if (contract.get("content_sha256") != content_sha256 or contract.get("contract_id") != contract_id
+            or contract_id != f"contract-{content_sha256[:12]}"):
+        raise WorkbenchError("合同内容与登记哈希不一致", 2)
 
 
 def source_snapshot() -> dict:
@@ -512,13 +604,12 @@ def source_snapshot() -> dict:
     snapshot = {"kind": "workbench-package", "file_count": len(files), "files": files,
                 "combined_sha256": combined, "captured_at": utc_now()}
     repo_root = package_root.parent
-    if (repo_root / ".git").is_dir():
-        import subprocess
+    if (repo_root / ".git").exists():
         try:
             commit = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo_root, capture_output=True,
-                                    text=True, encoding="utf-8", timeout=20).stdout.strip()
+                                    text=True, encoding="utf-8", timeout=20, check=True).stdout.strip()
             dirty = subprocess.run(["git", "status", "--porcelain"], cwd=repo_root, capture_output=True,
-                                   text=True, encoding="utf-8", timeout=20).stdout.strip()
+                                   text=True, encoding="utf-8", timeout=20, check=True).stdout.strip()
             snapshot["git"] = {"commit": commit or None, "dirty": bool(dirty),
                                "dirty_files": len([line for line in dirty.splitlines() if line.strip()])}
         except (OSError, subprocess.SubprocessError):
