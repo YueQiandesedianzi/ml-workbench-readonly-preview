@@ -73,6 +73,7 @@ class ViscosityPreviewTests(TestCase):
         status, _, body = self.request("GET", "/viscosity")
         self.assertEqual(status, 200)
         self.assertIn("流程与轮次对照", body.decode())
+        self.assertIn("最低温测点", body.decode())
         for path in ("/viscosity.js", "/viscosity.css", "/api/cases"):
             self.assertEqual(self.request("GET", path)[0], 200)
         with patch.object(server, "WORKBENCH_PROJECT", None):
@@ -114,16 +115,24 @@ class ViscosityPreviewTests(TestCase):
         document, archive, original = self.write_fixture()
         path = "workbench/algorithms/random_forest_log.py"
         transformed = b"# Synthetic log round fixture.\n"
+        andrade_path = "workbench/algorithms/andrade.py"
+        andrade = b"# Synthetic Andrade round fixture.\n"
         with ZipFile(archive, "a") as package:
             package.writestr(f"source/{path}", transformed)
+            package.writestr(f"source/{andrade_path}", andrade)
         document["reproduction"]["sha256"] = sha256(archive.read_bytes()).hexdigest()
         document["runs"].append({
             "id": "log-fixture", "round_id": "round-3",
             "algorithm": {"path": path, "sha256": sha256(transformed).hexdigest()},
         })
+        document["runs"].append({
+            "id": "andrade-fixture", "round_id": "round-4",
+            "algorithm": {"path": andrade_path, "sha256": sha256(andrade).hexdigest()},
+        })
         self.write_comparison(document)
         route = "/api/workbench/module-source"
-        for suffix, expected in (("", original), ("?round_id=round-2", original), ("?round_id=round-3", transformed)):
+        for suffix, expected in (("", original), ("?round_id=round-2", original), ("?round_id=round-3", transformed),
+                                 ("?round_id=round-4", andrade)):
             status, _, body = self.request("GET", route + suffix)
             self.assertEqual(status, 200)
             self.assertEqual(json.loads(body)["source"].encode(), expected)

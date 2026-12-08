@@ -96,8 +96,6 @@ def build_pipeline(family: str, params: dict, numeric_columns: list[str], catego
             ("impute", modules["SimpleImputer"](strategy="most_frequent")),
             ("encode", modules["OneHotEncoder"](handle_unknown="ignore", sparse_output=False)),
         ]), categorical_columns))
-    preprocess = modules["ColumnTransformer"](transformers, remainder="drop")
-
     if family == "custom" and estimator_factory is not None:
         model = estimator_factory(params=dict(params), seed=seed)
         if not all(callable(getattr(model, method, None)) for method in ("fit", "predict")):
@@ -117,6 +115,8 @@ def build_pipeline(family: str, params: dict, numeric_columns: list[str], catego
             random_state=int(params.get("seed", 42)))
     else:
         raise RunnerError("未知模型家族：" + family, 2)
+    preprocess = ("passthrough" if getattr(model, "workbench_input", None) == "raw_features"
+                  else modules["ColumnTransformer"](transformers, remainder="drop"))
     return modules["Pipeline"]([("preprocess", preprocess), ("model", model)])
 
 
@@ -158,7 +158,8 @@ def run_baseline(project: core.Project, contract_id: str, protocol_id: str, *, f
                  params: dict | None = None, seed: int = 42, max_runs: int | None = None,
                  algorithm_path: str | Path | None = None, algorithm_bundle: str | Path | None = None,
                  round_id: str | None = None, parent_round_id: str | None = None,
-                 changes: list | dict | None = None) -> dict:
+                 changes: list | dict | None = None, algorithm_inputs: dict | None = None,
+                 algorithm_input_provenance: dict | None = None) -> dict:
     """执行一次基线运行；返回 run_summary（含 run_id 与产物清单）。"""
     if params is not None and not isinstance(params, dict):
         raise RunnerError("算法参数必须是 JSON 对象", 2)
@@ -172,6 +173,10 @@ def run_baseline(project: core.Project, contract_id: str, protocol_id: str, *, f
         params.setdefault("seed", seed)
     if changes is not None and not isinstance(changes, (dict, list)):
         raise RunnerError("轮次变化必须是 JSON 列表或对象", 2)
+    if algorithm_inputs is not None or algorithm_input_provenance is not None:
+        if (family != "custom" or not isinstance(algorithm_inputs, dict)
+                or not isinstance(algorithm_input_provenance, dict) or algorithm_inputs.keys() & params.keys()):
+            raise RunnerError("算法补充输入需要自定义算法、来源记录，且参数名不能重复", 2)
     contract = core.require_approved(project, contract_id)
     if contract["protocol_id"] != protocol_id:
         raise RunnerError("提交的切分协议不是合同批准的 protocol_id", 2)
@@ -185,7 +190,10 @@ def run_baseline(project: core.Project, contract_id: str, protocol_id: str, *, f
         raise RunnerError("数据目标列与批准的合同不一致", 2)
     rows = core.dataset_rows(project, dataset, verify_sha256=True)
     assignments, inner = core.load_training_split(project, protocol, dataset, rows)
-    row_ids = [f"row-{index:05d}" for index in range(len(rows))]
+    # Keep original row IDs for evidence, while the sealed targets never enter a model frame.
+    registered = ((f"row-{index:05d}", row) for index, row in enumerate(rows))
+    eligible = [(row_id, row) for row_id, row in registered if assignments[row_id] in ("train", "dev")]
+    row_ids = [row_id for row_id, _ in eligible]
 
     runs = sorted(project.path("runs").glob("run-*"))
     budget = contract["budget"]
@@ -200,7 +208,9 @@ def run_baseline(project: core.Project, contract_id: str, protocol_id: str, *, f
 
     modules = _imports()
     np = modules["np"]
-    features, targets, (numeric, categorical) = _matrix(rows, row_ids, dataset, include_target=True)
+    features, targets, (numeric, categorical) = _matrix(
+        [row for _, row in eligible], row_ids, dataset, include_target=True,
+    )
     X_all = build_frame(features, numeric, categorical)
     y_all = np.asarray(targets, dtype=float)
 
@@ -215,6 +225,9 @@ def run_baseline(project: core.Project, contract_id: str, protocol_id: str, *, f
         if contract["module_policy"] in ("none", "builtins_only"):
             raise RunnerError("当前合同仅允许内置算法", 2)
         estimator_factory, run_metadata["algorithm"] = algorithms.load_factory(algorithm_path, algorithm_bundle)
+    if algorithm_input_provenance is not None:
+        run_metadata["algorithm_inputs"] = algorithm_input_provenance
+    fit_params = params | (algorithm_inputs or {})
 
     run_id = f"run-{uuid.uuid4().hex[:12]}"
     run_dir = project.path("runs", run_id)
@@ -239,7 +252,9 @@ def run_baseline(project: core.Project, contract_id: str, protocol_id: str, *, f
 
     try:
         for fold_index in range(1, folds + 1):
-            pipeline = build_pipeline(family, params, numeric, categorical, estimator_factory=estimator_factory, seed=seed)
+            pipeline = build_pipeline(
+                family, fit_params, numeric, categorical, estimator_factory=estimator_factory, seed=seed,
+            )
             train_positions = [position for position in train_idx if inner[row_ids[position]] != fold_index]
             valid_positions = [position for position in train_idx if inner[row_ids[position]] == fold_index]
             pipeline.fit(X_all.iloc[train_positions], y_all[train_positions])
@@ -254,7 +269,9 @@ def run_baseline(project: core.Project, contract_id: str, protocol_id: str, *, f
                 oof.append({"row_id": row_ids[position], "role": "train", "fold": fold_index,
                             "y_true": truth, "y_pred": prediction, "residual": truth - prediction})
 
-        pipeline = build_pipeline(family, params, numeric, categorical, estimator_factory=estimator_factory, seed=seed)
+        pipeline = build_pipeline(
+            family, fit_params, numeric, categorical, estimator_factory=estimator_factory, seed=seed,
+        )
         pipeline.fit(X_all.iloc[train_idx], y_all[train_idx])
         dev_pred = _predict(pipeline, X_all.iloc[dev_idx], np)
         modules["joblib"].dump(pipeline, run_dir / "model.joblib")
@@ -318,7 +335,8 @@ def run_baseline(project: core.Project, contract_id: str, protocol_id: str, *, f
         "schema_version": core.SCHEMA_VERSION, "run_id": run_id, "family": family, "params": params,
         "target": dataset["target"], "target_unit": dataset.get("target_unit"),
         "feature_columns": feature_order, "numeric_columns": numeric, "categorical_columns": categorical,
-        "preprocessing": "ColumnTransformer(median+standardize | most_frequent+onehot) 在折内拟合",
+        "preprocessing": getattr(pipeline.named_steps["model"], "workbench_preprocessing",
+                                 "ColumnTransformer(median+standardize | most_frequent+onehot) 在折内拟合"),
         "model_sha256": core.sha256_file(run_dir / "model.joblib"),
         "sklearn_version": modules["sklearn"].__version__,
         "created_at": core.utc_now(),

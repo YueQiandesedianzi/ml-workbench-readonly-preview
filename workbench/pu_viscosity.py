@@ -20,6 +20,7 @@ from . import core, metrics, runner
 PROJECT_NAME = "PU 预聚体黏度预测"
 ALGORITHM = "workbench/algorithms/random_forest.py"
 LOG_ALGORITHM = "workbench/algorithms/random_forest_log.py"
+ANDRADE_ALGORITHM = "workbench/algorithms/andrade.py"
 ARCHIVE = "pu-viscosity-repro.zip"
 METRICS = ("rmse", "mae", "r2")
 DEPENDENCIES = (
@@ -36,6 +37,11 @@ ROUNDS = (
 ROUNDS += (
     {**ROUNDS[-1], "round_id": "round-3", "parent_round_id": "round-2", "label": "第 3 轮 · 随机森林（ln 黏度）",
      "algorithm_path": LOG_ALGORITHM, "changes": {"目标变换": "拟合 ln(黏度 / 1 Pa·s)，用 exp 还原到 Pa·s"}},
+    {"round_id": "round-4", "parent_round_id": "round-3", "label": "第 4 轮 · Andrade–GPR",
+     "family": "custom", "params": {}, "algorithm_path": ANDRADE_ALGORITHM,
+     "changes": {"算法": "Andrade 曲线 + 高斯过程回归",
+                 "曲线建模": "在训练配方内拟合 A/B，预测 B 后以 A=0.001 Pa·s 和 PolyTg 重建黏度",
+                 "理化描述符": "PolyTPSA、PPMW、IsoISF", "GPR 核": "Constant × RBF + White"}},
 )
 
 
@@ -64,8 +70,39 @@ def _prediction_digest(rows: list[dict]) -> str:
     return core.sha256_bytes("\n".join(lines).encode("utf-8"))
 
 
+def _andrade_inputs(project: core.Project, protocol: dict, source_dir: Path | None) -> dict:
+    from scripts.prepare_pu_viscosity import SOURCE_SHA256
+    from .algorithms import andrade
+
+    if source_dir is None:
+        raise core.WorkbenchError("Andrade 轮次需要 --source-dir 中的原版 FeatureSpaces.xlsx", 2)
+    workbook = source_dir / "FeatureSpaces.xlsx"
+    workbook_sha = core.sha256_file(workbook)
+    if workbook_sha != SOURCE_SHA256[workbook.name]:
+        raise core.WorkbenchError("Andrade 理化描述符工作簿与论文固定版本的 SHA-256 不一致", 2)
+    dataset = core.load_dataset(project, protocol["dataset_id"])
+    rows = core.dataset_rows(project, dataset, verify_sha256=True)
+    assignment, _ = core.load_training_split(project, protocol, dataset, rows)
+    keys = {(row["diisocyanate"], row["polyol"], float(row["nco_wt_pct"]))
+            for index, row in enumerate(rows) if assignment[f"row-{index:05d}"] in ("train", "dev")}
+    try:
+        descriptors = andrade.load_descriptors(workbook, keys)
+    except ValueError as exc:
+        raise core.WorkbenchError(f"Andrade 理化描述符读取失败：{exc}", 2) from exc
+    payload = json.dumps(descriptors, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    return {
+        "algorithm_inputs": {"descriptor_rows": descriptors},
+        "algorithm_input_provenance": {
+            "workbook": workbook.name, "workbook_sha256": workbook_sha, "sheet": "PhysicochemicalSpace",
+            "columns": ["Iso", "Polyol", "pNCO", "PolyTg", "PolyTPSA", "PPMW", "IsoISF"],
+            "descriptor_rows_sha256": core.sha256_bytes(payload.encode("utf-8")),
+            "formulations": len(keys), "roles": ["train", "dev"],
+        },
+    }
+
+
 def _run_round(project: core.Project, contract: dict, protocol: dict, config: dict,
-               git_sha: str, *, bundle: Path | None = None) -> tuple[dict, dict]:
+               git_sha: str, *, bundle: Path | None = None, andrade_inputs: dict | None = None) -> tuple[dict, dict]:
     custom = config["family"] == "custom"
     algorithm_path = config.get("algorithm_path", ALGORITHM) if custom else None
     if algorithm_path == LOG_ALGORITHM:
@@ -76,12 +113,18 @@ def _run_round(project: core.Project, contract: dict, protocol: dict, config: di
                          if roles[f"row-{index:05d}"] == "train")
         if any(not math.isfinite(value) or value <= 0 for value in train_targets):
             raise core.WorkbenchError("黏度取自然对数要求训练组目标为有限正数", 2)
+    runtime = {}
+    if algorithm_path == ANDRADE_ALGORITHM:
+        if andrade_inputs is None:
+            raise core.WorkbenchError("Andrade 轮次缺少已校验的理化描述符", 2)
+        runtime = andrade_inputs
     summary = runner.run_baseline(
         project, contract["contract_id"], protocol["protocol_id"], family=config["family"],
         params=config["params"], seed=protocol["seed"], round_id=config["round_id"],
         parent_round_id=config["parent_round_id"], changes=config["changes"],
         algorithm_path=Path(__file__).resolve().parents[1] / algorithm_path if custom and bundle is None else None,
         algorithm_bundle=bundle if custom else None,
+        **runtime,
     )
     runner.verify_run(project, summary["run_id"], algorithm_bundle=bundle if custom else None)
     return _collect_round(project, protocol, config, summary, git_sha)
@@ -124,6 +167,8 @@ def _collect_round(project: core.Project, protocol: dict, config: dict, summary:
     if config["family"] == "custom" and (not source or source["git_sha"] != git_sha
                                          or source["module_path"] != config.get("algorithm_path", ALGORITHM)):
         raise core.WorkbenchError("算法来源与案例 Git 提交不一致", 2)
+    if config.get("algorithm_path") == ANDRADE_ALGORITHM and not summary.get("algorithm_inputs"):
+        raise core.WorkbenchError("Andrade 轮次缺少理化描述符的来源记录", 2)
     scores = {role: _role_scores(rows) for role, rows in by_role.items()}
     model = core.read_json(run_dir / "model_manifest.json")
     run = {
@@ -138,6 +183,8 @@ def _collect_round(project: core.Project, protocol: dict, config: dict, summary:
         "prediction_sha256": {role: _prediction_digest(rows) for role, rows in by_role.items()},
         "verified_holdout_rows": verification["rows"],
     }
+    if "algorithm_inputs" in summary:
+        run["algorithm_inputs"] = evidence["algorithm_inputs"] = summary["algorithm_inputs"]
     return run, evidence
 
 
@@ -146,7 +193,7 @@ def _verify_data(path: Path, provenance: dict) -> None:
         raise core.WorkbenchError("CSV 与论文数据制备记录中的 SHA-256 不一致", 2)
 
 
-def run_case(csv_path: Path, provenance_path: Path, projects_root: Path) -> Path:
+def run_case(csv_path: Path, provenance_path: Path, projects_root: Path, *, source_dir: Path | None = None) -> Path:
     git_sha = _committed_source()
     provenance = core.read_json(provenance_path)
     _verify_data(csv_path, provenance)
@@ -160,10 +207,12 @@ def run_case(csv_path: Path, provenance_path: Path, projects_root: Path) -> Path
         raise core.WorkbenchError("登记的样本数或字段与论文数据制备记录不一致", 2)
     core.write_json(project.path("data", "source-provenance.json"), provenance)
     protocol = core.freeze_split(project, dataset, strategy="group", seed=42, folds=5)
+    configs = ROUNDS if source_dir is not None else ROUNDS[:-1]
+    inputs = _andrade_inputs(project, protocol, source_dir) if source_dir is not None else None
     contract = core.propose_contract(project, {
         "dataset_id": dataset["dataset_id"], "target": dataset["target"], "primary_metric": "rmse",
         "direction": "minimize", "metric_version": metrics.spec("rmse").metric_version,
-        "budget": {"max_runs": len(ROUNDS), "wall_clock_minutes": 10, "max_parallel": 1},
+        "budget": {"max_runs": len(configs), "wall_clock_minutes": 10, "max_parallel": 1},
         "executor": "local-sklearn", "protocol_id": protocol["protocol_id"],
         "module_policy": "git-tracked-module-api-v1", "stop_criteria": {"target_value": None},
     })
@@ -171,13 +220,14 @@ def run_case(csv_path: Path, provenance_path: Path, projects_root: Path) -> Path
         project, contract["contract_id"], approver="Codex",
         note="按用户指令执行首个真实案例。项目内比较使用同一冻结分组协议，最终测试集保留。",
     )
-    completed = [_run_round(project, contract, protocol, config, git_sha) for config in ROUNDS]
+    completed = [_run_round(project, contract, protocol, config, git_sha, andrade_inputs=inputs)
+                 for config in configs]
     _publish_comparison(project, git_sha, provenance, dataset, protocol, contract, completed)
     return project.root
 
 
-def extend_case(project_path: Path) -> Path:
-    """在既有冻结协议中追加对数目标轮次，保留父轮记录。"""
+def extend_case(project_path: Path, *, source_dir: Path | None = None) -> Path:
+    """在既有冻结协议中追加已配置的轮次，保留父轮记录。"""
     git_sha = _committed_source()
     project = core.open_project(project_path)
     lock = project.path(".pu-viscosity-extend.lock")
@@ -186,12 +236,12 @@ def extend_case(project_path: Path) -> Path:
     except FileExistsError as exc:
         raise core.WorkbenchError("已有进程正在更新 PU 黏度项目", 2) from exc
     try:
-        return _extend_locked(project, git_sha)
+        return _extend_locked(project, git_sha, source_dir)
     finally:
         lock.unlink()
 
 
-def _extend_locked(project: core.Project, git_sha: str) -> Path:
+def _extend_locked(project: core.Project, git_sha: str, source_dir: Path | None) -> Path:
     comparison = core.read_json(project.path("deliverables", "comparison.json"))
     provenance = core.read_json(project.path("data", "source-provenance.json"))
     protocol = core.load_protocol(project, comparison["protocol"]["id"])
@@ -210,33 +260,33 @@ def _extend_locked(project: core.Project, git_sha: str) -> Path:
                     raise core.WorkbenchError(f"同一冻结协议发现重复轮次 {round_id}", 2)
                 summaries[round_id] = summary
 
+    include_andrade = source_dir is not None or ROUNDS[-1]["round_id"] in summaries
+    configs = ROUNDS if include_andrade else ROUNDS[:-1]
+    inputs = (_andrade_inputs(project, protocol, source_dir)
+              if include_andrade and ROUNDS[-1]["round_id"] not in summaries else None)
     completed = []
-    for config in ROUNDS[:-1]:
+    for index, config in enumerate(configs):
         summary = summaries.get(config["round_id"])
-        if summary is None:
+        if summary is not None:
+            contract = core.require_approved(project, summary["contract_id"])
+            snapshot = core.read_json(project.path("runs", summary["run_id"], "source_snapshot.json"))
+            original_commit = snapshot["git"]["commit"]
+            if not project.path("runs", summary["run_id"], "verification.json").is_file():
+                runner.verify_run(project, summary["run_id"])
+            item = _collect_round(project, protocol, config, summary, original_commit)
+        elif index < 2:
             raise core.WorkbenchError(f"缺少分支所需的既有轮次 {config['round_id']}", 2)
-        snapshot = core.read_json(project.path("runs", summary["run_id"], "source_snapshot.json"))
-        original_commit = snapshot["git"]["commit"]
-        completed.append(_collect_round(project, protocol, config, summary, original_commit))
-
-    branch = ROUNDS[-1]
-    previous = core.require_approved(project, completed[-1][0]["contract_id"])
-    if branch["round_id"] in summaries:
-        summary = summaries[branch["round_id"]]
-        contract = core.require_approved(project, summary["contract_id"])
-        if not project.path("runs", summary["run_id"], "verification.json").is_file():
-            runner.verify_run(project, summary["run_id"])
-        completed.append(_collect_round(project, protocol, branch, summary, summary["algorithm"]["git_sha"]))
-    else:
-        contract_payload = {field: previous[field] for field in core.CONTRACT_FIELDS}
-        contract_payload["budget"] = {**previous["budget"], "max_runs": len(ROUNDS)}
-        contract = core.propose_contract(project, contract_payload)
-        if contract["status"] != "approved":
-            contract = core.approve_contract(
-                project, contract["contract_id"], approver="Codex",
-                note="按用户指令从随机森林分支增加对数目标验证。沿用既有冻结协议并保持原有审批记录。",
-            )
-        completed.append(_run_round(project, contract, protocol, branch, git_sha))
+        else:
+            contract_payload = {field: contract[field] for field in core.CONTRACT_FIELDS}
+            contract_payload["budget"] = {**contract["budget"], "max_runs": index + 1}
+            contract = core.propose_contract(project, contract_payload)
+            if contract["status"] != "approved":
+                contract = core.approve_contract(
+                    project, contract["contract_id"], approver="Codex",
+                    note=f"按用户指令追加{config['label']}。沿用既有冻结协议，最终测试组保留。",
+                )
+            item = _run_round(project, contract, protocol, config, git_sha, andrade_inputs=inputs)
+        completed.append(item)
     _publish_comparison(project, git_sha, provenance, dataset, protocol, contract, completed)
     return project.root
 
@@ -311,7 +361,8 @@ def _export(project: core.Project, git_sha: str, provenance: dict, dataset: dict
                 })
             lock = [f"{name}=={importlib.metadata.version(name)}" for name in DEPENDENCIES]
             add("requirements-lock.txt", ("\n".join(lock) + "\n").encode("utf-8"))
-            add("README.md", _readme(git_sha, provenance).encode("utf-8"))
+            include_andrade = any(row["config"].get("algorithm_path") == ANDRADE_ALGORITHM for row in rounds)
+            add("README.md", _readme(git_sha, provenance, include_andrade=include_andrade).encode("utf-8"))
             metadata = {
                 "schema_version": 2, "git_sha": git_sha, "python": platform.python_version(),
                 "dataset_id": dataset["dataset_id"], "protocol_id": protocol["protocol_id"],
@@ -323,7 +374,13 @@ def _export(project: core.Project, git_sha: str, provenance: dict, dataset: dict
     return archive
 
 
-def _readme(git_sha: str, provenance: dict) -> str:
+def _readme(git_sha: str, provenance: dict, *, include_andrade: bool) -> str:
+    source_flag = " --source-dir /path/to/workbooks" if include_andrade else ""
+    descriptor_note = (
+        "Andrade 轮次通过 `--source-dir` 读取固定版本 `FeatureSpaces.xlsx` 的理化描述符。"
+        "每个训练折从本项目登记的五个实测点拟合各配方的 A/B。"
+        "工作簿中的 B 列不作为模型输入。\n\n"
+    ) if include_andrade else ""
     return f"""# PU 预聚体黏度案例复现包
 
 论文 DOI [{provenance['paper']['doi']}]({provenance['paper']['url']})
@@ -339,7 +396,7 @@ def _readme(git_sha: str, provenance: dict) -> str:
 python -m pip install -r requirements-lock.txt
 cd source
 python -m scripts.prepare_pu_viscosity --source-dir /path/to/workbooks --output-csv ../viscosity.csv --provenance ../prepared-provenance.json
-python -m workbench.pu_viscosity replay --bundle-dir .. --csv ../viscosity.csv --out ../replayed-project
+python -m workbench.pu_viscosity replay --bundle-dir .. --csv ../viscosity.csv{source_flag} --out ../replayed-project
 ```
 
 将两份从记录中固定链接获取的 Excel 工作簿放在 `/path/to/workbooks`。
@@ -347,12 +404,12 @@ python -m workbench.pu_viscosity replay --bundle-dir .. --csv ../viscosity.csv -
 沿用冻结划分，独立运行各轮并核对指标及逐行预测摘要。
 输出目录中的 `replay-verification.json` 记录核对结果。
 
-训练组的折外预测用于对比。开发留出集单独复算，最终测试组保留。
+{descriptor_note}训练组的折外预测用于对比。开发留出集单独复算，最终测试组保留。
 结果是本工作台对真实数据的独立验证，源数据处理和验证切分见数据记录与冻结协议。
 """
 
 
-def replay(bundle_root: Path, csv_path: Path, output: Path) -> Path:
+def replay(bundle_root: Path, csv_path: Path, output: Path, *, source_dir: Path | None = None) -> Path:
     bundle_root = bundle_root.resolve()
     manifest = core.read_json(bundle_root / "manifest.json")
     if manifest.get("schema_version") not in (1, 2):
@@ -371,6 +428,9 @@ def replay(bundle_root: Path, csv_path: Path, output: Path) -> Path:
     contracts = {contract_id: core.require_approved(original, contract_id)
                  for contract_id in manifest.get("contract_ids", [manifest["contract_id"]])}
     reference = core.read_json(bundle_root / "case" / "rounds.json")["rounds"]
+    andrade_record = next((row for row in reference if row["config"].get("algorithm_path") == ANDRADE_ALGORITHM), None)
+    if andrade_record is not None and source_dir is None:
+        raise core.WorkbenchError("此复现包包含 Andrade 轮次，请通过 --source-dir 提供原版工作簿", 2)
     output.mkdir(parents=True)
     for relative in _case_paths(dataset, protocol, list(contracts)):
         path = output / relative
@@ -380,6 +440,9 @@ def replay(bundle_root: Path, csv_path: Path, output: Path) -> Path:
     raw_path = project.path(dataset["raw_path"])
     raw_path.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(csv_path, raw_path)
+    inputs = _andrade_inputs(project, protocol, source_dir) if andrade_record is not None else None
+    if inputs is not None and inputs["algorithm_input_provenance"] != andrade_record.get("algorithm_inputs"):
+        raise core.WorkbenchError("Andrade 理化描述符与复现记录不一致", 2)
     checks = []
     for expected in reference:
         config = expected["config"]
@@ -388,7 +451,7 @@ def replay(bundle_root: Path, csv_path: Path, output: Path) -> Path:
                        else f"{config['round_id']}.algorithm-bundle.json")
         _, actual = _run_round(
             project, contract, protocol, config, expected.get("git_commit", manifest["git_sha"]),
-            bundle=bundle_root / "source" / bundle_name,
+            bundle=bundle_root / "source" / bundle_name, andrade_inputs=inputs,
         )
         scores_match = all(
             math.isclose(actual["metrics"][role][name], value, rel_tol=1e-9, abs_tol=1e-9)
@@ -398,8 +461,10 @@ def replay(bundle_root: Path, csv_path: Path, output: Path) -> Path:
                        "original_git_commit": actual["git_commit"], "contract_id": actual["contract_id"],
                        "metrics": actual["metrics"], "metrics_match": scores_match,
                        "predictions_match": actual["prediction_sha256"] == expected["prediction_sha256"],
-                       "algorithm_match": actual["algorithm"] == expected["algorithm"]})
-    passed = all(item["metrics_match"] and item["predictions_match"] and item["algorithm_match"] for item in checks)
+                       "algorithm_match": actual["algorithm"] == expected["algorithm"],
+                       "algorithm_inputs_match": actual.get("algorithm_inputs") == expected.get("algorithm_inputs")})
+    passed = all(item["metrics_match"] and item["predictions_match"] and item["algorithm_match"]
+                 and item["algorithm_inputs_match"] for item in checks)
     core.write_json(project.path("replay-verification.json"), {
         "ok": passed, "git_sha": manifest["git_sha"], "dataset_sha256": dataset["sha256"], "rounds": checks,
     })
@@ -415,20 +480,22 @@ def main() -> None:
     run_parser.add_argument("--csv", required=True, type=Path)
     run_parser.add_argument("--provenance", required=True, type=Path)
     run_parser.add_argument("--projects-root", required=True, type=Path)
-    extend_parser = commands.add_parser("extend", help="沿用既有项目切分，从随机森林轮次追加对数目标分支")
+    extend_parser = commands.add_parser("extend", help="沿用既有项目切分，追加未运行的分支")
     extend_parser.add_argument("--project", required=True, type=Path)
     replay_parser = commands.add_parser("replay", help="使用解压后的复现包重跑各轮并核对")
     replay_parser.add_argument("--bundle-dir", required=True, type=Path)
     replay_parser.add_argument("--csv", required=True, type=Path)
     replay_parser.add_argument("--out", required=True, type=Path)
+    for command in (run_parser, extend_parser, replay_parser):
+        command.add_argument("--source-dir", type=Path, help="Andrade 轮次的固定版本作者工作簿目录")
     args = parser.parse_args()
     try:
         if args.command == "run":
-            print(run_case(args.csv, args.provenance, args.projects_root))
+            print(run_case(args.csv, args.provenance, args.projects_root, source_dir=args.source_dir))
         elif args.command == "extend":
-            print(extend_case(args.project))
+            print(extend_case(args.project, source_dir=args.source_dir))
         else:
-            print(replay(args.bundle_dir, args.csv, args.out))
+            print(replay(args.bundle_dir, args.csv, args.out, source_dir=args.source_dir))
     except (core.WorkbenchError, OSError, subprocess.CalledProcessError) as exc:
         parser.exit(2, f"{exc}\n")
 

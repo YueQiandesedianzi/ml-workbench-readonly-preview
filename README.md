@@ -43,15 +43,16 @@ Windows 可直接运行 `frontend/start_server.bat`，其他平台把 `python` �
 ```text
 python -m pip install -r requirements.txt openpyxl
 python -m scripts.prepare_pu_viscosity --source-dir workbooks --output-csv projects/viscosity.csv --provenance projects/viscosity-provenance.json
-python -m workbench.pu_viscosity run --csv projects/viscosity.csv --provenance projects/viscosity-provenance.json --projects-root projects
+python -m workbench.pu_viscosity run --csv projects/viscosity.csv --provenance projects/viscosity-provenance.json --projects-root projects --source-dir workbooks
 python frontend/server.py 8769 --workbench-project <上一步输出的项目路径>
 ```
 
 打开[项目对比页](http://127.0.0.1:8769/viscosity)。页面沿固定步骤显示各轮替换内容，勾选轮次即可切换图线，
 可展开查看实际导入的随机森林源码，也可下载附有独立回放说明的 ZIP。每轮保留配置、证据和 Git 引用，算法代码由 Git 管理。
 
-已完成前两轮的黏度项目可执行 `python -m workbench.pu_viscosity extend --project <项目路径>`。
-该命令从随机森林分支，沿用冻结划分与超参数，训练时取自然对数，评估前还原为 Pa·s。
+已有黏度项目可执行 `python -m workbench.pu_viscosity extend --project <项目路径> --source-dir workbooks` 追加后续轮次。
+Andrade 轮次使用同一冻结划分。每折从训练配方的五个登记点拟合 Andrade 参数，以作者的 PolyTPSA、PPMW 和 IsoISF
+三列拟合 GPR 预测 B，再以配方的 PolyTg 和固定 A=0.001 Pa·s 重建预测曲线。复算沿用工作台登记的测点和划分。
 结果页支持在开发留出与训练折外之间切换，查看各配方的实测与预测、残差和实测黏度分布。
 配方误差贡献为该组的平方误差除以同一轮次、同一划分的总平方误差。
 

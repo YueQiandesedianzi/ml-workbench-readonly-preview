@@ -4,12 +4,14 @@ const byId = (id) => document.getElementById(id);
 const numberFormat = new Intl.NumberFormat("zh-CN", { maximumSignificantDigits: 7 });
 const percentFormat = new Intl.NumberFormat("zh-CN", { style: "percent", maximumFractionDigits: 2 });
 const palettes = {
-  green: ["#246450", "#965f38", "#3b6182"],
-  blue: ["#265b91", "#795083", "#ab541b"],
-  ink: ["#38443f", "#30578f", "#14868a"],
+  green: ["#246450", "#965f38", "#3b6182", "#824d72"],
+  blue: ["#265b91", "#795083", "#ab541b", "#246451"],
+  ink: ["#38443f", "#30578f", "#14868a", "#915232"],
 };
-const markers = ["circle", "square", "diamond"];
-const symbols = { circle: "●", square: "■", diamond: "◆" };
+const markers = ["circle", "square", "diamond", "triangle"];
+const symbols = { circle: "●", square: "■", diamond: "◆", triangle: "▲" };
+const andradeModule = "workbench/algorithms/andrade.py";
+const developmentFocus = "C_MLQ_4";
 const roles = { train: "训练", train_oof: "训练组折外（OOF）", dev: "开发留出", test: "封存测试" };
 const phases = {
   plan: "方案",
@@ -115,6 +117,10 @@ function targetChange(run) {
   return changes["目标变换"] || changes.target_transform || run.target_transform || null;
 }
 
+function isAndrade(run) {
+  return run.algorithm?.path?.replace(/^source\//, "") === andradeModule;
+}
+
 function parentOf(run) {
   return runs.find((item) => item.round_id === run.parent_round_id);
 }
@@ -125,6 +131,7 @@ function allSelected() {
 
 function phaseValues(run, phase) {
   const parent = parentOf(run);
+  const andrade = isAndrade(run);
   switch (phase) {
     case "plan":
       return [
@@ -134,6 +141,7 @@ function phaseValues(run, phase) {
     case "dataset":
       return [`${comparison.dataset.rows} 个测点 · ${comparison.dataset.groups} 个配方`, describeProtocol(comparison.protocol)];
     case "preprocessing":
+      if (andrade) return ["按配方拟合 Andrade 参数", "仅使用当前训练折的曲线", "曲线建模"];
       return [
         targetChange(run) ? "目标取自然对数" : "目标保留原量纲",
         targetChange(run) ? "预测后取指数还原 Pa·s" : "特征预处理在训练折拟合",
@@ -141,9 +149,9 @@ function phaseValues(run, phase) {
       ];
     case "algorithm":
       return [
-        targetChange(run) ? "随机森林" : modelName(run),
+        !andrade && targetChange(run) ? "随机森林" : modelName(run),
         parameterText(run.params),
-        parent && !targetChange(run) && run.family !== parent.family ? "算法替换" : "",
+        andrade || (parent && !targetChange(run) && run.family !== parent.family) ? "算法替换" : "",
       ];
     case "evaluation":
       return [
@@ -151,7 +159,8 @@ function phaseValues(run, phase) {
         `折外 MAE ${formatMetric(run.metrics?.mae)}`,
       ];
     case "decision":
-      return [run.decision || (targetChange(run) ? "对照目标变换的影响" : "保留为对照"), "沿用同一验证协议"];
+      return [run.decision || (andrade ? "比较低温预测误差" : targetChange(run) ? "对照目标变换的影响" : "保留为对照"),
+        "沿用同一验证协议"];
     default:
       return ["—"];
   }
@@ -239,7 +248,7 @@ function renderInspector() {
   switch (phase) {
     case "plan":
       values.append(textEntry("父轮", parentOf(run) ? roundName(parentOf(run)) : "基线"),
-        textEntry("本轮变更", targetChange(run) || run.changes?.["算法"] || modelName(run)));
+        textEntry("本轮变更", run.changes?.["曲线建模"] || targetChange(run) || run.changes?.["算法"] || modelName(run)));
       break;
     case "dataset":
       values.append(textEntry("分组列", formatValue(dataset.group_column), true),
@@ -247,6 +256,12 @@ function renderInspector() {
         textEntry("训练／开发／测试", `${protocol.roles?.train} / ${protocol.roles?.dev} / ${protocol.roles?.test}`));
       break;
     case "preprocessing":
+      if (isAndrade(run)) {
+        values.append(textEntry("训练范围", "从每个训练折中的配方曲线估计参数"),
+          textEntry("曲线建模", run.changes?.["曲线建模"] || "用配方和温度重建 Andrade 黏度曲线"),
+          textEntry("输出", "预测黏度（Pa·s）"));
+        break;
+      }
       values.append(textEntry("数值特征", "中位数填补、标准化"), textEntry("类别特征", "众数填补、独热编码"),
         textEntry("训练范围", "在每个训练折内拟合"), textEntry("目标变换", targetChange(run) || "原始黏度"),
         textEntry("输出", "预测黏度（Pa·s）"));
@@ -254,6 +269,8 @@ function renderInspector() {
     case "algorithm":
       values.append(textEntry("模型", modelName(run)), textEntry("参数", parameterText(run.params), true),
         textEntry("Git 提交", formatValue(run.git_commit), true));
+      if (isAndrade(run) && run.changes?.["曲线建模"]) values.append(textEntry("黏度重建", run.changes["曲线建模"]));
+      if (run.changes?.["理化描述符"]) values.append(textEntry("理化描述符", formatValue(run.changes["理化描述符"])));
       if (run.algorithm?.path) values.append(textEntry("算法模块", run.algorithm.path, true));
       break;
     case "evaluation":
@@ -273,7 +290,7 @@ function renderInspector() {
     button.className = "action";
     button.addEventListener("click", () => {
       byId("diagnosis-round").value = String(run.index);
-      populateResultGroups("");
+      populateResultGroups(byId("result-group").value || undefined);
       activateTab("results", true);
     });
     fields.append(button);
@@ -322,7 +339,8 @@ function populateResultGroups(previous) {
   const ranked = runForResult(diagnosisRun() || runs[0])?.groups || [];
   const groups = ranked.length ? ranked.map(({ group_id }) => group_id)
     : [...new Set(observations.map(({ group_id }) => group_id))];
-  fillSelect(byId("result-group"), [["", "全部配方"], ...groups.map((group) => [group, group])], previous ?? groups[0]);
+  const focus = resultRole() === "dev" && groups.includes(developmentFocus) ? developmentFocus : groups[0];
+  fillSelect(byId("result-group"), [["", "全部配方"], ...groups.map((group) => [group, group])], previous ?? focus);
   byId("result-group").disabled = !groups.length;
 }
 
@@ -420,6 +438,11 @@ function mark(ctx, x, y, color, shape, size) {
     ctx.lineTo(x + size, y);
     ctx.lineTo(x, y + size);
     ctx.lineTo(x - size, y);
+    ctx.closePath();
+  } else if (shape === "triangle") {
+    ctx.moveTo(x, y - size);
+    ctx.lineTo(x + size, y + size);
+    ctx.lineTo(x - size, y + size);
     ctx.closePath();
   } else {
     ctx.arc(x, y, size, 0, Math.PI * 2);
@@ -596,6 +619,8 @@ function drawMeasurementDetails(selected) {
     .sort((a, b) => a.temperature_c - b.temperature_c);
   const disclosure = byId("measurement-details");
   disclosure.hidden = !group || !observations.length;
+  const lowest = byId("lowest-temperature");
+  lowest.hidden = disclosure.hidden || !selected.length;
   if (disclosure.hidden) return;
   const columns = selected.map((run) => new Map(pointsFor(run, group).map((point) => [point.row_id, point.y_pred])));
   const headers = ["实测温度（°C）", "实测（Pa·s）", ...selected.map((run) => `${roundName(run)}预测（Pa·s）`)];
@@ -612,6 +637,20 @@ function drawMeasurementDetails(selected) {
     line.append(temperature, element("td", formatNumber(row.y_true)),
       ...columns.map((values) => element("td", formatNumber(values.get(row.row_id)))));
     return line;
+  }));
+  if (lowest.hidden) return;
+  const coldest = observations[0];
+  byId("lowest-temperature-value").textContent =
+    `${group} · ${formatNumber(coldest.temperature_c)} °C · 实测 ${formatNumber(coldest.y_true)} Pa·s`;
+  byId("lowest-temperature-rows").replaceChildren(...selected.map((run, index) => {
+    const predicted = columns[index].get(coldest.row_id);
+    const row = element("tr");
+    const label = element("th");
+    label.scope = "row";
+    label.append(roundMarker(run), roundName(run));
+    row.append(label, element("td", formatNumber(predicted)),
+      element("td", formatNumber(Math.abs(predicted - coldest.y_true))));
+    return row;
   }));
 }
 
@@ -776,6 +815,13 @@ function renderEvidence() {
       textEntry("执行参数", parameterText(run.params), true));
     if (run.algorithm) entries.append(textEntry("算法模块", formatValue(run.algorithm.path), true),
       textEntry("模块 SHA-256", formatValue(run.algorithm.sha256), true));
+    const inputs = run.algorithm_inputs;
+    if (inputs) entries.append(
+      textEntry("描述符工作表", `${inputs.workbook} · ${inputs.sheet}`),
+      textEntry("工作簿 SHA-256", formatValue(inputs.workbook_sha256), true),
+      textEntry("列", formatValue(inputs.columns), true),
+      textEntry("描述符记录 SHA-256", formatValue(inputs.descriptor_rows_sha256), true),
+    );
     section.append(element("summary", `${roundName(run)} · ${modelName(run)}`), entries);
     if (run.algorithm) section.append(moduleDisclosure(run));
     return section;

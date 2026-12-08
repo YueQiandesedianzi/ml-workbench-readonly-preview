@@ -34,7 +34,11 @@ WORKBENCH_PROJECT: Path | None = None
 COMPARISON_FILE = "comparison.json"
 REPRODUCTION_FILE = "pu-viscosity-repro.zip"
 REPRODUCTION_MODULE = "workbench/algorithms/random_forest.py"
-REPRODUCTION_MODULES = {REPRODUCTION_MODULE, "workbench/algorithms/random_forest_log.py"}
+REPRODUCTION_MODULES = {
+    REPRODUCTION_MODULE,
+    "workbench/algorithms/random_forest_log.py",
+    "workbench/algorithms/andrade.py",
+}
 WORKBENCH_ROUTES = {
     "/api/workbench/comparison": "comparison",
     f"/api/workbench/{REPRODUCTION_FILE}": "archive",
