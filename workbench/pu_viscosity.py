@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import contextmanager
 import csv
 import importlib.metadata
 import io
@@ -23,6 +24,7 @@ LOG_ALGORITHM = "workbench/algorithms/random_forest_log.py"
 ANDRADE_ALGORITHM = "workbench/algorithms/andrade.py"
 ANDRADE_FULL_ALGORITHM = "workbench/algorithms/andrade_full_curve.py"
 ANDRADE_ALGORITHMS = {ANDRADE_ALGORITHM, ANDRADE_FULL_ALGORITHM}
+ANDRADE_COMPARISON_ROUNDS = ("round-4", "round-5")
 ARCHIVE = "pu-viscosity-repro.zip"
 METRICS = ("rmse", "mae", "r2")
 DEPENDENCIES = (
@@ -261,13 +263,19 @@ def extend_case(project_path: Path, *, source_dir: Path | None = None) -> Path:
     """在既有冻结协议中追加已配置的轮次，保留父轮记录。"""
     git_sha = _committed_source()
     project = core.open_project(project_path)
+    with _case_update_lock(project):
+        return _extend_locked(project, git_sha, source_dir)
+
+
+@contextmanager
+def _case_update_lock(project: core.Project):
     lock = project.path(".pu-viscosity-extend.lock")
     try:
         lock.touch(exist_ok=False)
     except FileExistsError as exc:
         raise core.WorkbenchError("已有进程正在更新 PU 黏度项目", 2) from exc
     try:
-        return _extend_locked(project, git_sha, source_dir)
+        yield
     finally:
         lock.unlink()
 
@@ -332,6 +340,11 @@ def _publish_comparison(project: core.Project, git_sha: str, provenance: dict, d
     if len({tuple(row["row_id"] for row in run["predictions"]) for run in runs}) != 1:
         raise core.WorkbenchError("轮次的折外预测顺序或样本不一致", 2)
     diagnostics = build_diagnostics(project, runs, dataset, protocol)
+    destination = project.path("deliverables", "comparison.json")
+    if destination.is_file():
+        prior_pair = core.read_json(destination).get("diagnostics", {}).get("paired_residuals")
+        if prior_pair and prior_pair.get("source") == _andrade_pair_source(protocol, completed):
+            diagnostics["paired_residuals"] = prior_pair
     archive = _export(project, git_sha, provenance, dataset, protocol, contract,
                       [evidence for _, evidence in completed])
     comparison = {
@@ -344,7 +357,46 @@ def _publish_comparison(project: core.Project, git_sha: str, provenance: dict, d
         "diagnostics": diagnostics,
         "reproduction": {"filename": archive.name, "sha256": core.sha256_file(archive)},
     }
-    core.write_json(project.path("deliverables", "comparison.json"), comparison)
+    core.write_json(destination, comparison)
+
+
+def _andrade_pair_source(protocol: dict, completed: list[tuple[dict, dict]]) -> dict:
+    return {
+        "protocol_id": protocol["protocol_id"], "assignments_sha256": protocol["assignments_sha256"],
+        "runs": {run["round_id"]: {"id": run["id"], "train_oof_sha256": evidence["prediction_sha256"]["train"]}
+                 for run, evidence in completed if run["round_id"] in ANDRADE_COMPARISON_ROUNDS},
+    }
+
+
+def diagnose_andrade(project_path: Path, source_dir: Path) -> Path:
+    """Attach the paired OOF residual and parameter analysis to the existing comparison."""
+    from .andrade_attribution import build_attribution
+    from .andrade_residuals import build_paired_residuals
+    from .viscosity_diagnostics import build_diagnostics
+
+    project = core.open_project(project_path)
+    comparison_path = project.path("deliverables", "comparison.json")
+    with _case_update_lock(project):
+        comparison = core.read_json(comparison_path)
+        protocol = core.load_protocol(project, comparison["protocol"]["id"])
+        dataset = core.load_dataset(project, protocol["dataset_id"])
+        published = {run["round_id"]: run for run in comparison["runs"]}
+        completed = []
+        for config in ROUNDS:
+            round_id = config["round_id"]
+            if round_id not in ANDRADE_COMPARISON_ROUNDS:
+                continue
+            run = published.get(round_id)
+            if run is None:
+                raise core.WorkbenchError("需要已完成的第 4、5 轮才可诊断 Andrade 折外误差", 2)
+            summary = core.read_json(project.path("runs", run["id"], "run_summary.json"))
+            completed.append(_collect_round(project, protocol, config, summary, run["git_commit"]))
+        paired = build_paired_residuals(build_diagnostics(project, [run for run, _ in completed], dataset, protocol))
+        paired["source"] = _andrade_pair_source(protocol, completed)
+        paired["attribution"] = build_attribution(project, protocol, source_dir)
+        comparison["diagnostics"]["paired_residuals"] = paired
+        core.write_json(comparison_path, comparison)
+    return comparison_path
 
 
 def _case_paths(dataset: dict, protocol: dict, contract_ids: list[str]) -> tuple[str, ...]:
@@ -524,6 +576,9 @@ def main() -> None:
     run_parser.add_argument("--projects-root", required=True, type=Path)
     extend_parser = commands.add_parser("extend", help="沿用既有项目切分，追加未运行的分支")
     extend_parser.add_argument("--project", required=True, type=Path)
+    diagnose_parser = commands.add_parser("diagnose-andrade", help="在总图登记第 4、5 轮折外误差拆解")
+    diagnose_parser.add_argument("--project", required=True, type=Path)
+    diagnose_parser.add_argument("--source-dir", required=True, type=Path, help="固定版本作者工作簿目录")
     replay_parser = commands.add_parser("replay", help="使用解压后的复现包重跑各轮并核对")
     replay_parser.add_argument("--bundle-dir", required=True, type=Path)
     replay_parser.add_argument("--csv", required=True, type=Path)
@@ -536,6 +591,8 @@ def main() -> None:
             print(run_case(args.csv, args.provenance, args.projects_root, source_dir=args.source_dir))
         elif args.command == "extend":
             print(extend_case(args.project, source_dir=args.source_dir))
+        elif args.command == "diagnose-andrade":
+            print(diagnose_andrade(args.project, args.source_dir))
         else:
             print(replay(args.bundle_dir, args.csv, args.out, source_dir=args.source_dir))
     except (core.WorkbenchError, OSError, subprocess.CalledProcessError) as exc:

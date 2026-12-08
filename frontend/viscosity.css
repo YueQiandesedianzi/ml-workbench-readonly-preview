@@ -108,6 +108,19 @@ select, .chart-style-fields input { min-width: 0; min-height: 36px; padding: 5px
 .chart-styles summary, .comparison summary { color: var(--green); cursor: pointer; width: fit-content; font-size: 13px; font-weight: 700; }
 .comparison { margin-top: 20px; padding-top: 12px; border-top: 1px solid var(--rule); }
 .comparison > p, .diagnosis p { font-size: 13px; margin-top: 6px; }
+.paired-review { margin-top: 16px; padding: 14px; border: 1px solid var(--rule); border-radius: 8px; background: #f8faf6; }
+.paired-review p { margin-top: 6px; font-size: 13px; }
+.paired-highlights { display: grid; gap: 4px; padding: 0; margin: 12px 0; list-style: none; }
+.paired-highlights li { display: grid; grid-template-columns: minmax(84px, auto) minmax(18px, 1fr) auto; align-items: center; gap: 6px 10px; }
+.paired-highlights strong { font-variant-numeric: tabular-nums; font-size: 13px; }
+.paired-track { height: 8px; border-radius: 4px; background: #e7eae5; overflow: hidden; }
+.paired-bar { display: block; height: 100%; background: #a05c39; }
+.paired-offset { background: var(--green); }
+.paired-increase { color: #864621; }
+.paired-review .metrics { font-size: 13px; }
+.paired-review .metrics th, .paired-review .metrics td { white-space: nowrap; }
+.paired-review caption { text-align: left; font-weight: 650; }
+#paired-attribution { border-top: 1px solid var(--rule); margin-top: 14px; padding-top: 12px; }
 .metric-panel { min-width: 0; }
 .metrics { width: 100%; margin-top: 12px; border-collapse: collapse; font-size: 14px; }
 .metrics th, .metrics td { padding: 7px; border-bottom: 1px solid var(--rule); text-align: left; }

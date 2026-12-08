@@ -722,7 +722,149 @@ function drawOverview(selected) {
       ctx.lineWidth = 1;
     }
   });
-  caption.textContent = `${roleLabel(resultRole())} · 实心为 RMSE，空心为 MAE。显示${results.map(({ run }) => roundName(run)).join("、")}。`;
+  const pair = pairedResiduals();
+  const shown = new Set(results.map(({ run }) => run.round_id));
+  const annotations = pair && resultRole() === pair.role && shown.has(pair.before) && shown.has(pair.after)
+    && pair.highlighted_group_ids?.length ? `平方误差增量居前的配方为 ${pair.highlighted_group_ids.join("、")}。` : "";
+  caption.textContent = `${roleLabel(resultRole())} · 实心为 RMSE，空心为 MAE。显示${results.map(({ run }) => roundName(run)).join("、")}。${annotations}`;
+}
+
+function pairedResiduals() {
+  const pair = comparison?.diagnostics?.paired_residuals || comparison?.diagnostics?.andrade_pair;
+  return pair?.role === "train_oof" && pair.groups?.length ? pair : null;
+}
+
+function signedNumber(value) {
+  return Number.isFinite(value) && value > 0 ? `+${formatNumber(value)}` : formatNumber(value);
+}
+
+function showPairedResiduals(groupId, focusHeading = false) {
+  const pair = pairedResiduals();
+  if (!pair) return;
+  const pairedRuns = runs.filter((run) => [pair.before, pair.after].includes(run.round_id));
+  if (pairedRuns.length !== 2) return;
+  active.clear();
+  pairedRuns.forEach((run) => active.add(run.index));
+  syncRoundChoices();
+  byId("result-role").value = pair.role;
+  byId("diagnosis-round").value = String(pairedRuns.at(-1).index);
+  populateResultGroups(groupId || pair.highlighted_group_ids?.[0] || pair.groups[0].group_id);
+  byId("result-choice").value = "temperature-residual";
+  byId("comparison-overview").open = true;
+  renderRounds();
+  if (focusHeading) byId("paired-title").focus();
+}
+
+function addPairedRow(values, positiveIndex) {
+  const row = element("tr");
+  const name = element("th", values[0]);
+  name.scope = "row";
+  row.append(name);
+  values.slice(1).forEach((value, index) => {
+    const cell = element("td", value);
+    if (index + 1 === positiveIndex && value.startsWith("+")) cell.className = "paired-increase";
+    row.append(cell);
+  });
+  return row;
+}
+
+function drawPairedAttribution(pair, groupId) {
+  const section = byId("paired-attribution");
+  const evidence = pair.attribution;
+  section.hidden = !evidence?.overall;
+  if (section.hidden) return;
+  const { overall } = evidence;
+  const heading = element("h3", "曲线参数与 GPR 诊断");
+  const summary = element("p", "下面三项是同一批折外样本的 RMSE，单位为 Pa·s。");
+  summary.className = "muted";
+  const steps = element("dl");
+  steps.className = "records";
+  steps.append(textEntry("第 4 轮 · 五点曲线", formatMetric(overall.rmse_round4)),
+    textEntry("只替换训练 B · 固定第 4 轮 GPR 核", formatMetric(overall.rmse_round5_labels_fixed_r4_kernel)),
+    textEntry("第 5 轮 · 重新优化 GPR 核", formatMetric(overall.rmse_round5)));
+  const effect = element("p", `替换训练 B 的 ΔSSE 为 ${signedNumber(overall.label_change_sse)}，继续优化 GPR 核的 ΔSSE 为 ${signedNumber(overall.kernel_refit_sse)} (Pa·s)²。`);
+  effect.className = "muted";
+  section.replaceChildren(heading, summary, steps, effect);
+  const group = evidence.groups?.find((item) => item.group_id === groupId);
+  if (!group) return;
+  const fit4 = group.curve_fit_round4;
+  const fit5 = group.curve_fit_round5;
+  const values = element("table");
+  values.className = "metrics";
+  values.append(element("caption", `${groupId} · 第 ${formatNumber(group.fold)} 折`));
+  const tableHead = element("thead");
+  const row = element("tr");
+  ["参数", "第 4 轮", "第 5 轮"].forEach((label) => {
+    const item = element("th", label);
+    item.scope = "col";
+    row.append(item);
+  });
+  tableHead.append(row);
+  const tableBody = element("tbody");
+  tableBody.append(addPairedRow(["事后拟合 A（Pa·s）", formatNumber(fit4?.a_pa_s), formatNumber(fit5?.a_pa_s)]),
+    addPairedRow(["事后拟合 B（K）", formatNumber(fit4?.b_k), formatNumber(fit5?.b_k)]),
+    addPairedRow(["折外预测 B（K）", formatNumber(group.b_pred_round4), formatNumber(group.b_pred_round5)]));
+  values.append(tableHead, tableBody);
+  const explanation = element("p", `表中事后拟合的 A、B 只用于诊断该留出配方。两轮重建黏度时的 A 都为 ${formatNumber(evidence.fixed_a_pa_s)} Pa·s。用同一组实测点计算的参考 B 为 ${formatNumber(group.b_reference_fixed_a)} K。`);
+  explanation.className = "muted";
+  section.append(values, explanation);
+  const leading = group.training_label_contributions?.[0];
+  if (leading && Number.isFinite(leading.prediction_change_k)) {
+    const source = element("p", `固定第 4 轮的 GPR 核时，影响最大的是训练配方 ${leading.group_id}。其 B 从 ${formatNumber(leading.b_round4_k)} 变为 ${formatNumber(leading.b_round5_k)} K，使此配方的折外 B 预测变化 ${signedNumber(leading.prediction_change_k)} K。`);
+    source.className = "muted";
+    section.append(source);
+  }
+}
+
+function drawPairedResiduals() {
+  const pair = pairedResiduals();
+  byId("paired-residuals").hidden = byId("open-paired-residuals").hidden = !pair;
+  if (!pair) return;
+  const groups = new Map(pair.groups.map((group) => [group.group_id, group]));
+  const highlighted = (pair.highlighted_group_ids || []).map((id) => groups.get(id)).filter(Boolean);
+  const selectedGroup = (resultRole() === pair.role ? groups.get(byId("result-group").value) : null)
+    || highlighted[0] || pair.groups[0];
+  const offset = pair.groups.at(-1);
+  const entries = offset?.delta_sse < 0 ? [...highlighted, offset] : highlighted;
+  const scale = Math.max(1, ...entries.map((group) => Math.abs(group.delta_sse)));
+  byId("paired-summary").textContent = `同一冻结划分的 ${formatNumber(pair.count)} 个训练组折外点。RMSE 从 ${formatMetric(pair.rmse_before)} 升至 ${formatMetric(pair.rmse_after)} Pa·s，总平方误差净增 ${formatNumber(pair.delta_sse)} (Pa·s)²。`;
+  byId("paired-highlights").replaceChildren(...entries.map((group) => {
+    const entry = element("li");
+    const button = element("button", group.group_id);
+    button.type = "button";
+    button.className = "node-button";
+    button.dataset.group = group.group_id;
+    button.setAttribute("aria-pressed", String(group.group_id === selectedGroup.group_id));
+    button.addEventListener("click", () => {
+      showPairedResiduals(group.group_id);
+      [...byId("paired-highlights").querySelectorAll("button")]
+        .find((item) => item.dataset.group === group.group_id)?.focus();
+    });
+    const track = element("span");
+    track.className = "paired-track";
+    track.setAttribute("aria-hidden", "true");
+    const bar = element("span");
+    bar.className = group.delta_sse >= 0 ? "paired-bar" : "paired-bar paired-offset";
+    bar.style.width = `${100 * Math.abs(group.delta_sse) / scale}%`;
+    track.append(bar);
+    const amount = element("strong", signedNumber(group.delta_sse));
+    amount.className = group.delta_sse > 0 ? "paired-increase" : "";
+    entry.append(button, track, amount);
+    return entry;
+  }));
+  const sensitivity = pair.sensitivity_without_first;
+  byId("paired-sensitivity").textContent = sensitivity?.excluded_group_ids?.length && highlighted.length ?
+    `${sensitivity.excluded_group_ids[0]} 占正向增量的 ${percentFormat.format(highlighted[0]?.gross_increase_share)}。仅比较其余 ${formatNumber(sensitivity.count)} 点时，RMSE 为 ${formatMetric(sensitivity.rmse_before)} → ${formatMetric(sensitivity.rmse_after)} Pa·s。` : "";
+  byId("paired-temperature-rows").replaceChildren(...(pair.temperatures || []).map((temperature) =>
+    addPairedRow([`${formatNumber(temperature.nominal_temperature_c)} °C`, formatNumber(temperature.count),
+      signedNumber(temperature.delta_sse), Number.isFinite(temperature.net_delta_share)
+        ? percentFormat.format(temperature.net_delta_share) : "—"], 2)));
+  fillSelect(byId("paired-group"), pair.groups.map((group) => [group.group_id, group.group_id]), selectedGroup.group_id);
+  byId("paired-group-summary").textContent = `配方 ΔSSE ${signedNumber(selectedGroup.delta_sse)} (Pa·s)²`;
+  byId("paired-rows").replaceChildren(...(selectedGroup.points || []).map((point) =>
+    addPairedRow([`${formatNumber(point.temperature_c)} °C`, formatNumber(point.y_true),
+      signedNumber(point.residual_before), signedNumber(point.residual_after), signedNumber(point.delta_sse)], 4)));
+  drawPairedAttribution(pair, selectedGroup.group_id);
 }
 
 function drawDistribution() {
@@ -899,6 +1041,7 @@ function renderResults() {
   drawResultPlot(selected);
   drawMeasurementDetails(selected);
   drawOverview(selected);
+  drawPairedResiduals();
 }
 
 function activateTab(id, focus = false) {
@@ -922,6 +1065,12 @@ function renderRounds() {
   renderResults();
 }
 
+function syncRoundChoices() {
+  document.querySelectorAll(".round-choices input").forEach((input) => {
+    input.checked = active.has(Number(input.value));
+  });
+}
+
 function populateRoundChoices(fieldset) {
   fieldset.querySelectorAll("label").forEach((label) => label.remove());
   fieldset.append(...runs.map((run) => {
@@ -933,14 +1082,18 @@ function populateRoundChoices(fieldset) {
     checkbox.addEventListener("change", () => {
       if (checkbox.checked) active.add(run.index);
       else active.delete(run.index);
-      document.querySelectorAll(".round-choices input").forEach((input) => {
-        input.checked = active.has(Number(input.value));
-      });
+      syncRoundChoices();
       renderRounds();
     });
     label.append(checkbox, roundMarker(run), roundName(run));
     return label;
   }));
+}
+
+function openLocation() {
+  const fragment = window.location.hash.slice(1);
+  activateTab(fragment === "andrade-residuals" ? "results" : (fragment || "flow"));
+  if (fragment === "andrade-residuals") showPairedResiduals(undefined, true);
 }
 
 function renderProject(payload) {
@@ -975,7 +1128,7 @@ function renderProject(payload) {
   byId("load-state").hidden = true;
   byId("project-content").hidden = false;
   renderRounds();
-  activateTab(window.location.hash.slice(1) || "flow");
+  openLocation();
 }
 
 async function loadProject() {
@@ -1043,6 +1196,11 @@ byId("chart-style-download").addEventListener("click", () => {
 });
 byId("comparison-overview").addEventListener("toggle", () => {
   if (comparison && !byId("results").hidden) drawOverview(allSelected());
+});
+byId("open-paired-residuals").addEventListener("click", () => showPairedResiduals(undefined, true));
+byId("paired-group").addEventListener("change", (event) => showPairedResiduals(event.target.value));
+window.addEventListener("hashchange", () => {
+  if (comparison) openLocation();
 });
 window.addEventListener("resize", () => {
   if (!comparison) return;

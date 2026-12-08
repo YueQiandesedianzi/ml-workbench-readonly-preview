@@ -96,6 +96,7 @@
           <div class="plot-toolbar">
             <label class="plot-choice">验证范围 <select id="result-role"></select></label>
             <label class="plot-choice">配方 <select id="result-group"></select></label>
+            <button id="open-paired-residuals" type="button" class="action" hidden>诊断第 4、5 轮折外误差</button>
           </div>
           <fieldset id="round-choices" class="round-choices"><legend>显示轮次</legend></fieldset>
           <figure class="chart">
@@ -133,6 +134,33 @@
               <canvas id="comparison-plot" role="img" aria-labelledby="comparison-caption">所选轮次的 RMSE 和 MAE。</canvas>
               <figcaption id="comparison-caption" class="muted" aria-live="polite"></figcaption>
             </figure>
+            <section id="paired-residuals" class="paired-review" aria-labelledby="paired-title" hidden>
+              <h3 id="paired-title" tabindex="-1">第 4、5 轮折外残差诊断</h3>
+              <p id="paired-summary" class="muted"></p>
+              <ul id="paired-highlights" class="paired-highlights" aria-label="误差主要增加与减小的配方"></ul>
+              <p id="paired-sensitivity" class="muted"></p>
+              <details class="comparison">
+                <summary>按名义温度汇总平方误差增量</summary>
+                <div class="metric-scroll" tabindex="0" role="region" aria-label="按名义温度汇总的折外误差">
+                  <table class="metrics">
+                    <thead><tr><th scope="col">名义温度</th><th scope="col">点数</th><th scope="col">ΔSSE</th><th scope="col">占净增量</th></tr></thead>
+                    <tbody id="paired-temperature-rows"></tbody>
+                  </table>
+                </div>
+              </details>
+              <div class="plot-toolbar">
+                <label class="plot-choice">折外配方 <select id="paired-group"></select></label>
+                <span id="paired-group-summary" aria-live="polite"></span>
+              </div>
+              <div class="metric-scroll" tabindex="0" role="region" aria-label="所选配方各温度的带符号残差">
+                <table class="metrics">
+                  <thead><tr><th scope="col">实测温度</th><th scope="col">实测黏度</th><th scope="col">第 4 轮残差</th><th scope="col">第 5 轮残差</th><th scope="col">ΔSSE</th></tr></thead>
+                  <tbody id="paired-rows"></tbody>
+                </table>
+              </div>
+              <p class="muted">残差为实测减预测，单位为 Pa·s。ΔSSE 为第 5 轮减第 4 轮的平方误差和，单位为 (Pa·s)²。</p>
+              <div id="paired-attribution" hidden></div>
+            </section>
           </details>
         </div>
         <aside class="panel metric-panel" aria-labelledby="metrics-title">
