@@ -1,11 +1,13 @@
 /** Host half: read-only, curated replay over the existing Harness HTTP carrier. */
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { renderStage2 } from './stage2_view.js'
 
 export const inject = ['webServer', 'subprocess']
 
 const ROUTE = '/_dsh/ml-workbench/cases'
 const ROUTE_PROJECTS = '/_dsh/ml-workbench/projects'
+const ROUTE_STAGE2 = '/_dsh/ml-workbench/stage2'
 const MAX_OUTPUT = 4 * 1024 * 1024
 const MAX_ERROR = 32 * 1024
 const TIMEOUT_MS = 15000
@@ -63,6 +65,20 @@ function response(status, body) {
       'content-type': 'application/json; charset=utf-8',
       'cache-control': 'no-store',
       'content-security-policy': "default-src 'none'; frame-ancestors 'none'; sandbox",
+      'cross-origin-resource-policy': 'same-origin',
+      'referrer-policy': 'no-referrer',
+      'x-content-type-options': 'nosniff',
+    },
+  })
+}
+
+function stage2Response(projection) {
+  return new Response(renderStage2(projection), {
+    status: 200,
+    headers: {
+      'content-type': 'text/html; charset=utf-8',
+      'cache-control': 'no-store',
+      'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
       'cross-origin-resource-policy': 'same-origin',
       'referrer-policy': 'no-referrer',
       'x-content-type-options': 'nosniff',
@@ -154,21 +170,25 @@ export function apply(ctx, config) {
     },
   }), 'ml-workbench: read-only replay resource')
 
-  ctx.effect(() => ctx.webServer.register({
-    kind: 'exact',
-    path: ROUTE_PROJECTS,
-    async resource(request, peer) {
-      if (!admit(request, peer)) return response(403, { ok: false, error: 'forbidden' })
-      try {
-        const url = new URL(request.url)
-        if (!exactOnly(url)) {
-          return response(400, { ok: false, error: 'This read-only resource accepts no query parameters.' })
+  for (const path of [ROUTE_PROJECTS, ROUTE_STAGE2]) {
+    ctx.effect(() => ctx.webServer.register({
+      kind: 'exact',
+      path,
+      async resource(request, peer) {
+        if (!admit(request, peer)) return response(403, { ok: false, error: 'forbidden' })
+        if (request.method !== 'GET') return response(405, { ok: false, error: 'method-not-allowed' })
+        try {
+          const url = new URL(request.url)
+          if (!exactOnly(url)) {
+            return response(400, { ok: false, error: 'This read-only resource accepts no query parameters.' })
+          }
+          const args = settings.projectsRoot ? ['--projects-root', settings.projectsRoot] : []
+          const projection = await runScript(ctx, settings, projectsScript, args, request.signal)
+          return path === ROUTE_STAGE2 ? stage2Response(projection) : response(200, projection)
+        } catch (error) {
+          return response(503, { ok: false, error: 'projects-unavailable', message: errorMessage(error) })
         }
-        const args = settings.projectsRoot ? ['--projects-root', settings.projectsRoot] : []
-        return response(200, await runScript(ctx, settings, projectsScript, args, request.signal))
-      } catch (error) {
-        return response(503, { ok: false, error: 'projects-unavailable', message: errorMessage(error) })
-      }
-    },
-  }), 'ml-workbench: read-only run summary resource')
+      },
+    }), `ml-workbench: read-only resource ${path}`)
+  }
 }

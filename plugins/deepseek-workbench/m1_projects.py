@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -44,6 +45,16 @@ def count_lines(path: Path) -> int | None:
         return None
 
 
+def git_evidence(module: object) -> dict[str, str] | None:
+    if not isinstance(module, dict):
+        return None
+    commit, digest = module.get("git_sha"), module.get("source_sha256")
+    if (isinstance(commit, str) and re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", commit)
+            and isinstance(digest, str) and re.fullmatch(r"[0-9a-f]{64}", digest)):
+        return {"git_sha": commit, "source_sha256": digest}
+    return None
+
+
 def summarize_run(run_dir: Path) -> dict | None:
     summary = load_json(run_dir / "run_summary.json")
     if summary is None:
@@ -52,7 +63,7 @@ def summarize_run(run_dir: Path) -> dict | None:
     primary = metrics.get("primary") or {}
     verification = load_json(run_dir / "verification.json") or {}
     validation = summary.get("validation") or {}
-    return {
+    projected = {
         "run_id": summary.get("run_id", run_dir.name),
         "status": summary.get("status"),
         "family": summary.get("family"),
@@ -65,6 +76,28 @@ def summarize_run(run_dir: Path) -> dict | None:
         "artifacts": len(summary.get("artifacts") or []),
         "started_at": summary.get("started_at"),
     }
+    if "pooled_oof" in primary and type(primary["pooled_oof"]) in (int, float, type(None)):
+        projected["pooled_oof"] = primary["pooled_oof"]
+    task_type = summary.get("task_type")
+    if task_type in ("regression", "binary", "multiclass"):
+        projected["task_type"] = task_type
+        labels = summary.get("class_labels")
+        if isinstance(labels, list) and all(isinstance(label, str) for label in labels):
+            projected["class_labels"] = labels
+    roles = metrics.get("evaluation_roles")
+    if isinstance(roles, dict) and roles.get("test") == "封存，仅最终评价使用":
+        projected["evaluation_scope"] = {"oof": "train", "dev": "dev", "test": "sealed"}
+    protocol_id = summary.get("protocol_id")
+    if isinstance(protocol_id, str) and re.fullmatch(r"proto-[0-9a-f]+", protocol_id):
+        projected["protocol_id"] = protocol_id
+    assignments = summary.get("assignments_sha256")
+    if isinstance(assignments, str) and re.fullmatch(r"[0-9a-f]{64}", assignments):
+        projected["assignments_sha256"] = assignments
+    for field in ("algorithm", "preprocessing_module"):
+        evidence = git_evidence(summary.get(field))
+        if evidence is not None:
+            projected[field] = evidence
+    return projected
 
 
 def summarize_project(root: Path) -> dict | None:
