@@ -406,7 +406,9 @@ function renderTaskSummary(article, task, { synthetic, status, ready, auditLevel
 
   const next = article.querySelector("[data-summary-next]");
   if (ready) {
-    next.href = !synthetic && task.id ? `/stage2?task=${encodeURIComponent(task.id)}` : "/stage2";
+    if (!synthetic && task.id) {
+      next.href = `${next.getAttribute("href")}?task=${encodeURIComponent(task.id)}`;
+    }
     next.textContent = "进入模块接入与运行";
   } else if (auditLevel === "blocked") {
     next.href = leakage.getAttribute("href");
@@ -509,7 +511,7 @@ async function loadReport() {
   byId("reload").hidden = true;
   byId("load-message").textContent = "正在读取报告…";
   try {
-    const response = await fetch("/api/workbench/preflight", { cache: "no-store" });
+    const response = await fetch(byId("report-json").href, { cache: "no-store" });
     const payload = await response.json();
     if (response.ok && payload.ready && payload.report?.tasks?.length) {
       showReport(payload.report, payload.acceptance);

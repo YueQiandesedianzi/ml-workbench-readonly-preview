@@ -14,6 +14,7 @@
     "index.js",
     "replay.py",
     "m1_projects.py",
+    "preflight_data.js",
     "stage2_view.js",
     "cordis.patch.yml",
     "locale/*.json",

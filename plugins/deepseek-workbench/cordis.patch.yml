@@ -8,3 +8,6 @@
         pythonPath: ''
         # 可选：v0.2（M1）项目集合目录。留空时读取 <workbenchRoot>/projects。
         projectsRoot: ''
+        # 可选：明确指定公开 PU 冻结报告和第 2 阶段验收状态目录。
+        preflightReport: ''
+        stage2State: ''

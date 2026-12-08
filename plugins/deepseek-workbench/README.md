@@ -4,17 +4,18 @@
 
 ## 这是一个什么形态的插件
 
-本包在 DSH Host 注册只读 HTTP 资源，用于读取策展案例和本地运行记录。
-第 2 阶段页面直接从宿主读取已保存的运行结果：
+本包在 DSH Host 注册只读 HTTP 资源，用于查看公开 PU 冻结预检、已保存的运行结果和策展案例。
 
 | 路径 | 内容 |
 | --- | --- |
-| `/_dsh/ml-workbench/stage2` | 查看 PU 冻结任务的折外与开发验证结果、复核状态、类别顺序和算法 Git 提交 |
+| `/_dsh/ml-workbench/preflight` | 公开 PU 的回归、二分类和多分类预检。每项显示状态摘要，同页跳转到对应明细 |
+| `/_dsh/ml-workbench/stage2` | 选择冻结任务并查看已保存的折外与开发验证结果。预检页的下一步会传入 `task` 并自动选中对应任务 |
 | `/_dsh/ml-workbench/projects` | 项目和运行的只读 JSON |
 | `/_dsh/ml-workbench/cases` | 六个策展案例 |
 
 将插件配置的 `projectsRoot` 指向冻结验收目录下的 `projects`，然后在 DSH 本地宿主打开
-`/_dsh/ml-workbench/stage2`。页面只显示已有运行的摘要，模块上传和运行仍通过工作台网页完成。
+`/_dsh/ml-workbench/preflight`。验收记录须和当前冻结报告的 SHA-256 一致，预检才能进入第 2 阶段。
+DSH 的第 2 阶段用于任务选择和已有运行复查。模块上传和运行通过工作台网页完成。
 
 策展案例的读取路径如下：
 
@@ -64,13 +65,15 @@ replay.py ──import──> frontend/server.py 的 reconstruct_case / parse_ev
 
 ## 配置
 
-`cordis.patch.yml` 暴露三个配置项：
+`cordis.patch.yml` 提供这些配置项。
 
 | 键 | 默认 | 说明 |
 | --- | --- | --- |
 | `workbenchRoot` | 空 | 工作台项目根目录（含 `frontend/server.py` 与六份 `events*.jsonl`）。为空时取本包目录的上两级，即源码检出时的项目根 |
 | `pythonPath` | 空 | 解释器名称或路径。为空时 Windows 用 `python`，其他平台用 `python3` |
 | `projectsRoot` | 空 | 本地项目集合，留空时从工作台源码目录下的 `projects` 读取 |
+| `preflightReport` | 空 | 公开 PU 冻结报告文件。留空时从已配置的 `projectsRoot` 的上级读取 `preflight.json` |
+| `stage2State` | 空 | 带有 `approved-preflight.json` 的第 2 阶段状态目录。留空时使用验收目录的同级 `stage2` |
 
 把本包从源码目录复制出去单独安装时，**必须显式设置 `workbenchRoot`**，否则上两级推算不会指向项目根。
 
@@ -94,7 +97,7 @@ node --check plugins/deepseek-workbench/index.js
 ```
 
 本地 DSH Host 启动后，从仓库根目录运行 `python scripts/_check_dsh_host.py --require --url http://127.0.0.1:8781`
-核对案例、项目与访问控制。打开 `/_dsh/ml-workbench/stage2` 查看三个已复核的 PU 运行。本次验证使用独立的 Windows DSH 测试配置。
+核对案例、项目与访问控制。打开 `/_dsh/ml-workbench/preflight`，逐一点击三个任务的明细与下一步，确认任务下拉框及冻结协议对应。运行 `node --test tests/test_dsh_preflight_data.mjs` 验证看板字段与验收摘要。
 
 ## 只读边界
 
