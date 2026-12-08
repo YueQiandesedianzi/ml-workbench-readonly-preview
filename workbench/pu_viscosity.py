@@ -12,13 +12,14 @@ import platform
 import shutil
 import subprocess
 import tempfile
-from zipfile import ZIP_DEFLATED, ZipFile
+from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 from . import core, metrics, runner
 
 
 PROJECT_NAME = "PU 预聚体黏度预测"
 ALGORITHM = "workbench/algorithms/random_forest.py"
+LOG_ALGORITHM = "workbench/algorithms/random_forest_log.py"
 ARCHIVE = "pu-viscosity-repro.zip"
 METRICS = ("rmse", "mae", "r2")
 DEPENDENCIES = (
@@ -30,13 +31,24 @@ ROUNDS = (
      "family": "ridge", "params": {"alpha": 1.0}, "changes": {"算法": "建立岭回归基线"}},
     {"round_id": "round-2", "parent_round_id": "round-1", "label": "第 2 轮 · 随机森林",
      "family": "custom", "params": {"n_estimators": 200, "min_samples_leaf": 2, "max_features": 1.0},
-     "changes": {"算法": "岭回归 → 随机森林", "树数": 200, "叶节点最少样本": 2}},
+     "algorithm_path": ALGORITHM, "changes": {"算法": "岭回归 → 随机森林", "树数": 200, "叶节点最少样本": 2}},
+)
+ROUNDS += (
+    {**ROUNDS[-1], "round_id": "round-3", "parent_round_id": "round-2", "label": "第 3 轮 · 随机森林（ln 黏度）",
+     "algorithm_path": LOG_ALGORITHM, "changes": {"目标变换": "拟合 ln(黏度 / 1 Pa·s)，用 exp 还原到 Pa·s"}},
 )
 
 
 def _git(*args: str) -> bytes:
     root = Path(__file__).resolve().parents[1]
     return subprocess.check_output(("git", "-C", str(root), *args))
+
+
+def _committed_source() -> str:
+    revision = _git("rev-parse", "HEAD").decode().strip()
+    if _git("status", "--porcelain", "--untracked-files=all", "--", "workbench", "scripts/prepare_pu_viscosity.py"):
+        raise core.WorkbenchError("请先提交案例执行代码，轮次须引用可以回放的 Git 提交", 2)
+    return revision
 
 
 def _role_scores(rows: list[dict]) -> dict:
@@ -55,20 +67,53 @@ def _prediction_digest(rows: list[dict]) -> str:
 def _run_round(project: core.Project, contract: dict, protocol: dict, config: dict,
                git_sha: str, *, bundle: Path | None = None) -> tuple[dict, dict]:
     custom = config["family"] == "custom"
+    algorithm_path = config.get("algorithm_path", ALGORITHM) if custom else None
+    if algorithm_path == LOG_ALGORITHM:
+        dataset = core.load_dataset(project, protocol["dataset_id"])
+        rows = core.dataset_rows(project, dataset, verify_sha256=True)
+        roles, _ = core.load_training_split(project, protocol, dataset, rows)
+        train_targets = (float(row[dataset["target"]]) for index, row in enumerate(rows)
+                         if roles[f"row-{index:05d}"] == "train")
+        if any(not math.isfinite(value) or value <= 0 for value in train_targets):
+            raise core.WorkbenchError("黏度取自然对数要求训练组目标为有限正数", 2)
     summary = runner.run_baseline(
         project, contract["contract_id"], protocol["protocol_id"], family=config["family"],
         params=config["params"], seed=protocol["seed"], round_id=config["round_id"],
         parent_round_id=config["parent_round_id"], changes=config["changes"],
-        algorithm_path=ALGORITHM if custom and bundle is None else None,
+        algorithm_path=Path(__file__).resolve().parents[1] / algorithm_path if custom and bundle is None else None,
         algorithm_bundle=bundle if custom else None,
     )
+    runner.verify_run(project, summary["run_id"], algorithm_bundle=bundle if custom else None)
+    return _collect_round(project, protocol, config, summary, git_sha)
+
+
+def _collect_round(project: core.Project, protocol: dict, config: dict, summary: dict,
+                   git_sha: str) -> tuple[dict, dict]:
     run_id = summary["run_id"]
-    verification = runner.verify_run(project, run_id, algorithm_bundle=bundle if custom else None)
+    run_dir = project.path("runs", run_id)
+    parameters = dict(summary["params"])
+    if config["family"] != "custom":
+        parameters.pop("seed", None)
+    if (summary["status"] != "succeeded" or summary["protocol_id"] != protocol["protocol_id"]
+            or summary.get("dataset_sha256") is None or summary["dataset_id"] != protocol["dataset_id"]
+            or summary.get("assignments_sha256") != protocol["assignments_sha256"]
+            or summary.get("protocol_sha256") != protocol["content_sha256"]
+            or summary["seed"] != protocol["seed"] or summary["family"] != config["family"]
+            or parameters != config["params"] or summary.get("round_id") != config["round_id"]
+            or summary.get("parent_round_id") != config["parent_round_id"]):
+        raise core.WorkbenchError(f"轮次 {config['round_id']} 与登记配置或冻结协议不一致", 2)
+
+    verification = core.read_json(run_dir / "verification.json")
     if not verification["ok"] or verification["model_sha256"] != verification["expected_model_sha256"]:
         raise core.WorkbenchError(f"轮次 {config['round_id']} 的留出集核验失败", 2)
 
     by_role = {"train": [], "dev": []}
-    with project.path("runs", run_id, "predictions.csv").open(encoding="utf-8", newline="") as handle:
+    prediction_path = run_dir / "predictions.csv"
+    expected_prediction = next((item["sha256"] for item in summary["artifacts"]
+                                if item["path"] == prediction_path.name), None)
+    if core.sha256_file(prediction_path) != expected_prediction:
+        raise core.WorkbenchError(f"轮次 {config['round_id']} 的逐行预测校验失败", 2)
+    with prediction_path.open(encoding="utf-8", newline="") as handle:
         for row in csv.DictReader(handle):
             by_role[row["role"]].append({"row_id": row["row_id"], "y_true": float(row["y_true"]),
                                         "y_pred": float(row["y_pred"])})
@@ -76,16 +121,20 @@ def _run_round(project: core.Project, contract: dict, protocol: dict, config: di
            for role, rows in by_role.items()):
         raise core.WorkbenchError(f"轮次 {config['round_id']} 的预测样本不完整", 2)
     source = summary.get("algorithm")
-    if custom and (not source or source["git_sha"] != git_sha):
+    if config["family"] == "custom" and (not source or source["git_sha"] != git_sha
+                                         or source["module_path"] != config.get("algorithm_path", ALGORITHM)):
         raise core.WorkbenchError("算法来源与案例 Git 提交不一致", 2)
     scores = {role: _role_scores(rows) for role, rows in by_role.items()}
+    model = core.read_json(run_dir / "model_manifest.json")
     run = {
-        **config, "id": run_id, "git_commit": git_sha,
+        **config, "id": run_id, "git_commit": git_sha, "contract_id": summary["contract_id"],
+        "preprocessing": model["preprocessing"],
         "algorithm": {"path": source["module_path"], "sha256": source["source_sha256"]} if source else None,
         "metrics": scores["train"], "dev_metrics": scores["dev"], "predictions": by_role["train"],
     }
     evidence = {
-        "config": config, "run_id": run_id, "algorithm": run["algorithm"], "metrics": scores,
+        "config": config, "run_id": run_id, "git_commit": git_sha, "contract_id": summary["contract_id"],
+        "algorithm": run["algorithm"], "metrics": scores,
         "prediction_sha256": {role: _prediction_digest(rows) for role, rows in by_role.items()},
         "verified_holdout_rows": verification["rows"],
     }
@@ -98,11 +147,7 @@ def _verify_data(path: Path, provenance: dict) -> None:
 
 
 def run_case(csv_path: Path, provenance_path: Path, projects_root: Path) -> Path:
-    git_sha = _git("rev-parse", "HEAD").decode().strip()
-    source_paths = ["workbench", "scripts/prepare_pu_viscosity.py"]
-    changed = _git("status", "--porcelain", "--untracked-files=all", "--", *source_paths)
-    if changed:
-        raise core.WorkbenchError("请先提交案例执行代码，轮次须引用可以回放的 Git 提交", 2)
+    git_sha = _committed_source()
     provenance = core.read_json(provenance_path)
     _verify_data(csv_path, provenance)
     source_dataset = provenance["dataset"]
@@ -127,28 +172,104 @@ def run_case(csv_path: Path, provenance_path: Path, projects_root: Path) -> Path
         note="按用户指令执行首个真实案例。项目内比较使用同一冻结分组协议，最终测试集保留。",
     )
     completed = [_run_round(project, contract, protocol, config, git_sha) for config in ROUNDS]
+    _publish_comparison(project, git_sha, provenance, dataset, protocol, contract, completed)
+    return project.root
+
+
+def extend_case(project_path: Path) -> Path:
+    """在既有冻结协议中追加对数目标轮次，保留父轮记录。"""
+    git_sha = _committed_source()
+    project = core.open_project(project_path)
+    lock = project.path(".pu-viscosity-extend.lock")
+    try:
+        lock.touch(exist_ok=False)
+    except FileExistsError as exc:
+        raise core.WorkbenchError("已有进程正在更新 PU 黏度项目", 2) from exc
+    try:
+        return _extend_locked(project, git_sha)
+    finally:
+        lock.unlink()
+
+
+def _extend_locked(project: core.Project, git_sha: str) -> Path:
+    comparison = core.read_json(project.path("deliverables", "comparison.json"))
+    provenance = core.read_json(project.path("data", "source-provenance.json"))
+    protocol = core.load_protocol(project, comparison["protocol"]["id"])
+    dataset = core.load_dataset(project, protocol["dataset_id"])
+    _verify_data(project.path(dataset["raw_path"]), provenance)
+    summaries = {}
+    round_ids = {config["round_id"] for config in ROUNDS}
+    for run_dir in sorted(project.path("runs").glob("run-*")):
+        summary_path = run_dir / "run_summary.json"
+        if summary_path.is_file():
+            summary = core.read_json(summary_path)
+            round_id = summary.get("round_id")
+            if (round_id in round_ids
+                    and summary["protocol_id"] == protocol["protocol_id"] and summary["status"] == "succeeded"):
+                if round_id in summaries:
+                    raise core.WorkbenchError(f"同一冻结协议发现重复轮次 {round_id}", 2)
+                summaries[round_id] = summary
+
+    completed = []
+    for config in ROUNDS[:-1]:
+        summary = summaries.get(config["round_id"])
+        if summary is None:
+            raise core.WorkbenchError(f"缺少分支所需的既有轮次 {config['round_id']}", 2)
+        snapshot = core.read_json(project.path("runs", summary["run_id"], "source_snapshot.json"))
+        original_commit = snapshot["git"]["commit"]
+        completed.append(_collect_round(project, protocol, config, summary, original_commit))
+
+    branch = ROUNDS[-1]
+    previous = core.require_approved(project, completed[-1][0]["contract_id"])
+    if branch["round_id"] in summaries:
+        summary = summaries[branch["round_id"]]
+        contract = core.require_approved(project, summary["contract_id"])
+        if not project.path("runs", summary["run_id"], "verification.json").is_file():
+            runner.verify_run(project, summary["run_id"])
+        completed.append(_collect_round(project, protocol, branch, summary, summary["algorithm"]["git_sha"]))
+    else:
+        contract_payload = {field: previous[field] for field in core.CONTRACT_FIELDS}
+        contract_payload["budget"] = {**previous["budget"], "max_runs": len(ROUNDS)}
+        contract = core.propose_contract(project, contract_payload)
+        if contract["status"] != "approved":
+            contract = core.approve_contract(
+                project, contract["contract_id"], approver="Codex",
+                note="按用户指令从随机森林分支增加对数目标验证。沿用既有冻结协议并保持原有审批记录。",
+            )
+        completed.append(_run_round(project, contract, protocol, branch, git_sha))
+    _publish_comparison(project, git_sha, provenance, dataset, protocol, contract, completed)
+    return project.root
+
+
+def _publish_comparison(project: core.Project, git_sha: str, provenance: dict, dataset: dict,
+                        protocol: dict, contract: dict, completed: list[tuple[dict, dict]]) -> None:
+    from .viscosity_diagnostics import build_diagnostics
+
     runs = [run for run, _ in completed]
-    if [row["row_id"] for row in runs[0]["predictions"]] != [row["row_id"] for row in runs[1]["predictions"]]:
+    if len({tuple(row["row_id"] for row in run["predictions"]) for run in runs}) != 1:
         raise core.WorkbenchError("轮次的折外预测顺序或样本不一致", 2)
+    diagnostics = build_diagnostics(project, runs, dataset, protocol)
     archive = _export(project, git_sha, provenance, dataset, protocol, contract,
                       [evidence for _, evidence in completed])
     comparison = {
         "schema_version": 1, "project": {"id": project.manifest["project_id"], "name": PROJECT_NAME},
-        "paper": provenance["paper"], "dataset": source_dataset,
+        "paper": provenance["paper"], "dataset": provenance["dataset"],
         "protocol": {"id": protocol["protocol_id"], "strategy": protocol["strategy"], "folds": protocol["folds"],
-                     "roles": protocol["roles"], "seed": protocol["seed"]},
+                     "roles": protocol["roles"], "seed": protocol["seed"],
+                     "assignments_sha256": protocol["assignments_sha256"]},
         "runs": runs, "comparison_role": "train_oof",
+        "diagnostics": diagnostics,
         "reproduction": {"filename": archive.name, "sha256": core.sha256_file(archive)},
     }
     core.write_json(project.path("deliverables", "comparison.json"), comparison)
-    return project.root
 
 
-def _case_paths(dataset: dict, protocol: dict, contract: dict) -> tuple[str, ...]:
-    dataset_id, protocol_id, contract_id = dataset["dataset_id"], protocol["protocol_id"], contract["contract_id"]
+def _case_paths(dataset: dict, protocol: dict, contract_ids: list[str]) -> tuple[str, ...]:
+    dataset_id, protocol_id = dataset["dataset_id"], protocol["protocol_id"]
     return (
         "project.json", f"data/datasets/{dataset_id}.json", f"protocols/{protocol_id}.json",
-        f"data/splits/{protocol_id}/split_assignments.csv", f"contracts/{contract_id}.json",
+        f"data/splits/{protocol_id}/split_assignments.csv",
+        *(f"contracts/{contract_id}.json" for contract_id in sorted(set(contract_ids))),
     )
 
 
@@ -157,13 +278,14 @@ def _export(project: core.Project, git_sha: str, provenance: dict, dataset: dict
     source_archive = _git("archive", "--format=zip", "--prefix=source/", git_sha, "LICENSE",
                           "workbench", "scripts/prepare_pu_viscosity.py")
     archive = project.path("deliverables", ARCHIVE)
+    contract_ids = sorted({record["contract_id"] for record in rounds})
     with tempfile.TemporaryDirectory(dir=archive.parent) as stage:
         temporary = Path(stage) / ARCHIVE
         with ZipFile(temporary, "w", compression=ZIP_DEFLATED) as target, ZipFile(io.BytesIO(source_archive)) as source:
             inventory = {}
 
             def add(path: str, payload: bytes) -> None:
-                target.writestr(path, payload)
+                target.writestr(ZipInfo(path), payload, compress_type=ZIP_DEFLATED)
                 inventory[path] = core.sha256_bytes(payload)
 
             def add_json(path: str, record: dict) -> None:
@@ -172,23 +294,32 @@ def _export(project: core.Project, git_sha: str, provenance: dict, dataset: dict
             for member in source.infolist():
                 if not member.is_dir():
                     add(member.filename, source.read(member))
-            for relative in _case_paths(dataset, protocol, contract):
+            for relative in _case_paths(dataset, protocol, contract_ids):
                 add(f"case/project/{relative}", project.path(relative).read_bytes())
             add_json("case/data-provenance.json", provenance)
             add_json("case/rounds.json", {"rounds": rounds})
-            add_json("source/algorithm-bundle.json", {
-                "git_sha": git_sha, "module_path": ALGORITHM,
-                "source_sha256": inventory[f"source/{ALGORITHM}"],
-            })
+            for record in rounds:
+                source_module = record["algorithm"]
+                if source_module is None:
+                    continue
+                module_path, digest = source_module["path"], source_module["sha256"]
+                original_blob = _git("cat-file", "blob", f"{record['git_commit']}:{module_path}")
+                if inventory.get(f"source/{module_path}") != digest or core.sha256_bytes(original_blob) != digest:
+                    raise core.WorkbenchError("复现包中的算法文件与轮次的原始 Git 源码不一致", 2)
+                add_json(f"source/{record['config']['round_id']}.algorithm-bundle.json", {
+                    "git_sha": record["git_commit"], "module_path": module_path, "source_sha256": digest,
+                })
             lock = [f"{name}=={importlib.metadata.version(name)}" for name in DEPENDENCIES]
             add("requirements-lock.txt", ("\n".join(lock) + "\n").encode("utf-8"))
             add("README.md", _readme(git_sha, provenance).encode("utf-8"))
-            add_json("manifest.json", {
-                "schema_version": 1, "git_sha": git_sha, "python": platform.python_version(),
+            metadata = {
+                "schema_version": 2, "git_sha": git_sha, "python": platform.python_version(),
                 "dataset_id": dataset["dataset_id"], "protocol_id": protocol["protocol_id"],
-                "contract_id": contract["contract_id"], "files": inventory.copy(),
-            })
-        temporary.replace(archive)
+                "contract_id": contract["contract_id"], "contract_ids": contract_ids, "files": inventory.copy(),
+            }
+            add_json("manifest.json", metadata)
+        if not archive.is_file() or core.sha256_file(archive) != core.sha256_file(temporary):
+            temporary.replace(archive)
     return archive
 
 
@@ -197,7 +328,8 @@ def _readme(git_sha: str, provenance: dict) -> str:
 
 论文 DOI [{provenance['paper']['doi']}]({provenance['paper']['url']})
 
-工作台算法及执行代码的 Git 提交为 `{git_sha}`，包内包含该提交的一份源码。
+包内包含工作台执行提交 `{git_sha}` 的一份源码。
+`case/rounds.json` 保留各轮执行提交、算法校验值和合同，轮次共用冻结协议。
 作者工作簿、派生样本表和逐行真值由数据来源单独获取。
 `case/data-provenance.json` 记录工作簿链接及哈希、清洗方法和数据哈希。
 
@@ -212,7 +344,7 @@ python -m workbench.pu_viscosity replay --bundle-dir .. --csv ../viscosity.csv -
 
 将两份从记录中固定链接获取的 Excel 工作簿放在 `/path/to/workbooks`。
 如已取得相同 SHA-256 的派生 CSV，可直接回放。回放检查复现包文件和数据的哈希，
-沿用冻结划分，独立运行两轮并核对指标及逐行预测摘要。
+沿用冻结划分，独立运行各轮并核对指标及逐行预测摘要。
 输出目录中的 `replay-verification.json` 记录核对结果。
 
 训练组的折外预测用于对比。开发留出集单独复算，最终测试组保留。
@@ -223,7 +355,7 @@ python -m workbench.pu_viscosity replay --bundle-dir .. --csv ../viscosity.csv -
 def replay(bundle_root: Path, csv_path: Path, output: Path) -> Path:
     bundle_root = bundle_root.resolve()
     manifest = core.read_json(bundle_root / "manifest.json")
-    if manifest.get("schema_version") != 1:
+    if manifest.get("schema_version") not in (1, 2):
         raise core.WorkbenchError("复现包版本不受支持", 2)
     for relative, digest in manifest["files"].items():
         path = (bundle_root / relative).resolve()
@@ -236,10 +368,11 @@ def replay(bundle_root: Path, csv_path: Path, output: Path) -> Path:
     original = core.open_project(bundle_root / "case" / "project")
     dataset = core.load_dataset(original, manifest["dataset_id"])
     protocol = core.load_protocol(original, manifest["protocol_id"])
-    contract = core.require_approved(original, manifest["contract_id"])
+    contracts = {contract_id: core.require_approved(original, contract_id)
+                 for contract_id in manifest.get("contract_ids", [manifest["contract_id"]])}
     reference = core.read_json(bundle_root / "case" / "rounds.json")["rounds"]
     output.mkdir(parents=True)
-    for relative in _case_paths(dataset, protocol, contract):
+    for relative in _case_paths(dataset, protocol, list(contracts)):
         path = output / relative
         path.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(original.path(relative), path)
@@ -249,15 +382,20 @@ def replay(bundle_root: Path, csv_path: Path, output: Path) -> Path:
     shutil.copyfile(csv_path, raw_path)
     checks = []
     for expected in reference:
+        config = expected["config"]
+        contract = contracts[expected.get("contract_id", manifest["contract_id"])]
+        bundle_name = ("algorithm-bundle.json" if manifest["schema_version"] == 1
+                       else f"{config['round_id']}.algorithm-bundle.json")
         _, actual = _run_round(
-            project, contract, protocol, expected["config"], manifest["git_sha"],
-            bundle=bundle_root / "source" / "algorithm-bundle.json",
+            project, contract, protocol, config, expected.get("git_commit", manifest["git_sha"]),
+            bundle=bundle_root / "source" / bundle_name,
         )
         scores_match = all(
             math.isclose(actual["metrics"][role][name], value, rel_tol=1e-9, abs_tol=1e-9)
             for role, scores in expected["metrics"].items() for name, value in scores.items()
         )
         checks.append({"round_id": actual["config"]["round_id"], "run_id": actual["run_id"],
+                       "original_git_commit": actual["git_commit"], "contract_id": actual["contract_id"],
                        "metrics": actual["metrics"], "metrics_match": scores_match,
                        "predictions_match": actual["prediction_sha256"] == expected["prediction_sha256"],
                        "algorithm_match": actual["algorithm"] == expected["algorithm"]})
@@ -277,7 +415,9 @@ def main() -> None:
     run_parser.add_argument("--csv", required=True, type=Path)
     run_parser.add_argument("--provenance", required=True, type=Path)
     run_parser.add_argument("--projects-root", required=True, type=Path)
-    replay_parser = commands.add_parser("replay", help="使用解压后的复现包重跑两轮并核对")
+    extend_parser = commands.add_parser("extend", help="沿用既有项目切分，从随机森林轮次追加对数目标分支")
+    extend_parser.add_argument("--project", required=True, type=Path)
+    replay_parser = commands.add_parser("replay", help="使用解压后的复现包重跑各轮并核对")
     replay_parser.add_argument("--bundle-dir", required=True, type=Path)
     replay_parser.add_argument("--csv", required=True, type=Path)
     replay_parser.add_argument("--out", required=True, type=Path)
@@ -285,6 +425,8 @@ def main() -> None:
     try:
         if args.command == "run":
             print(run_case(args.csv, args.provenance, args.projects_root))
+        elif args.command == "extend":
+            print(extend_case(args.project))
         else:
             print(replay(args.bundle_dir, args.csv, args.out))
     except (core.WorkbenchError, OSError, subprocess.CalledProcessError) as exc:
