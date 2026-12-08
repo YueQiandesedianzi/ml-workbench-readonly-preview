@@ -362,6 +362,9 @@ async function load() {
   try {
     const catalog = await request();
     if (!catalog.ready) throw new Error(catalog.message || "当前服务尚未配置冻结任务。");
+    const synthetic = catalog.data_kind === "synthetic";
+    byId("data-kind-badge").hidden = !synthetic;
+    document.title = synthetic ? "模拟任务轮次流程树 · 机器学习建模工作台" : "轮次流程树 · 机器学习建模工作台";
     state.tasks = catalog.tasks ?? [];
     state.runs = catalog.runs ?? [];
     state.modules = new Map((catalog.modules ?? []).map((item) => [item.id, item]));

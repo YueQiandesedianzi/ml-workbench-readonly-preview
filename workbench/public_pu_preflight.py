@@ -173,10 +173,11 @@ def _foam_label_check(task: Task, rows: list[dict]) -> dict:
 
 def _fold_report(project: core.Project, dataset: dict, protocol: dict, rows: list[dict]) -> dict:
     roles, inner = core.load_training_split(project, protocol, dataset, rows)
+    group_column = protocol["group_column"]
     group_locations = {}
     for index, row in enumerate(rows):
         row_id = f"row-{index:05d}"
-        group = row[GROUP_COLUMN]
+        group = row[group_column]
         location = (roles[row_id], inner.get(row_id))
         if group_locations.setdefault(group, location) != location:
             raise core.WorkbenchError("相同输入组跨越冻结角色或内折", 2)
@@ -185,7 +186,7 @@ def _fold_report(project: core.Project, dataset: dict, protocol: dict, rows: lis
     def section(indices: list[int], *, show_target_range: bool = False) -> dict:
         counts = Counter(rows[index][dataset["target"]] for index in indices) if labels else {}
         result = {
-            "rows": len(indices), "groups": len({rows[index][GROUP_COLUMN] for index in indices}),
+            "rows": len(indices), "groups": len({rows[index][group_column] for index in indices}),
             "class_counts": {label: counts.get(label, 0) for label in labels},
         }
         if show_target_range and not labels and indices:

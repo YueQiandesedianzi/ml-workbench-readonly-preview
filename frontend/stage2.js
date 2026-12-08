@@ -356,6 +356,12 @@ async function loadWorkspace() {
   try {
     const catalog = await request();
     if (!catalog.ready) throw new Error(catalog.message || "当前服务未接入冻结预检和模块工作区。");
+    const synthetic = catalog.data_kind === "synthetic";
+    byId("data-kind-badge").hidden = !synthetic;
+    byId("workspace-description").textContent = synthetic
+      ? "在网页验证并收录算法和预处理模块，再按冻结划分运行 PU 拉伸强度示例。"
+      : "在网页验证并收录算法和预处理模块，再按冻结划分运行公开 PU 任务。";
+    document.title = synthetic ? "模拟任务模块接入与运行 · 机器学习建模工作台" : "模块接入与运行 · 机器学习建模工作台";
     state.tasks = catalog.tasks ?? [];
     state.templates = catalog.templates ?? {};
     state.drafts = catalog.drafts ?? [];

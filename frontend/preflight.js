@@ -12,6 +12,7 @@ const sections = [
   ["records", "复现记录"],
 ];
 const statuses = {
+  synthetic_ready: "模拟示例已就绪",
   awaiting_review: "等待验收",
   accepted: "已验收",
   pass: "通过",
@@ -255,6 +256,8 @@ function sourcePanel(task) {
   }
   section.append(facts([
     ["来源文件", filename],
+    ["生成器", source.generator, true],
+    ["数据生成种子", source.seed],
     ["来源提交", source.git_sha, true],
     ["来源 SHA-256", source.sha256, true],
     ["项目 ID", task.project_id, true],
@@ -282,7 +285,7 @@ function showWorkflow(task, report, article) {
       fields: [["目标", targetName(task)], ["样本", count(task.rows)], ["类别", task.labels?.join("、")]],
     },
     {
-      phase: "数据与切分", name: "公开数据登记与重复分组",
+      phase: "数据与切分", name: report.data_kind === "synthetic" ? "模拟数据登记与重复分组" : "公开数据登记与重复分组",
       status: freeze.status === "FROZEN" ? "已冻结" : "待冻结",
       description: "以入模特征识别重复输入，冻结训练、开发验证与封存测试的分组边界。",
       fields: [
@@ -300,7 +303,8 @@ function showWorkflow(task, report, article) {
       view: "data", link: "查看特征与排除列",
     },
     {
-      phase: "算法", name: "模型与调参", status: report.status === "accepted" ? "可进入第 2 阶段" : "待验收后开始",
+      phase: "算法", name: "模型与调参",
+      status: ["accepted", "synthetic_ready"].includes(report.status) ? "可进入第 2 阶段" : "待验收后开始",
       description: "第 2 阶段的模块运行使用当前任务的冻结协议。",
       fields: [["预检时的训练运行", count(report.training_runs)]],
     },
@@ -383,11 +387,18 @@ function renderTask(task, report, index) {
 
 function showReport(report, acceptance) {
   const tasks = report.tasks;
-  if (acceptance?.status === "accepted") report = { ...report, status: "accepted" };
-  byId("stage2-link").hidden = report.status !== "accepted";
+  const synthetic = report.data_kind === "synthetic";
+  const ready = acceptance?.status === "accepted" || report.status === "accepted";
+  if (ready) report = { ...report, status: synthetic ? "synthetic_ready" : "accepted" };
+  byId("report-title").textContent = synthetic ? "PU 模拟数据冻结预检" : "公开 PU 数据冻结预检";
+  document.title = synthetic ? "模拟数据冻结预检 · 机器学习建模工作台" : "冻结预检 · 机器学习建模工作台";
+  byId("project-actions").hidden = !synthetic && !ready;
+  byId("synthetic-source").hidden = !synthetic;
+  byId("stage2-link").hidden = !ready;
   badge(byId("status"), report.status ?? "awaiting_review");
   const sourceCount = new Set(tasks.map((task) => task.source?.filename).filter(Boolean)).size;
-  const summary = [`${tasks.length} 项任务`, sourceCount && `${sourceCount} 份公开 PU 表格`];
+  const sourceType = synthetic ? "模拟 PU 表格" : "公开 PU 表格";
+  const summary = [`${tasks.length} 项任务`, sourceCount && `${sourceCount} 份${sourceType}`];
   if (report.training_runs === 0) summary.push("预检时训练 0 次");
   byId("overview").textContent = summary.filter(Boolean).join("  ·  ");
   const notes = Array.isArray(report.notes) ? report.notes : [];

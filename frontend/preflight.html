@@ -19,10 +19,13 @@
     <header class="project-head">
       <div>
         <p class="context">第 1 阶段</p>
-        <h1>公开 PU 数据冻结预检</h1>
+        <h1 id="report-title">公开 PU 数据冻结预检</h1>
         <p id="overview" class="muted"></p>
       </div>
-      <a class="action" id="stage2-link" href="/stage2" hidden>进入模块接入与运行</a>
+      <div class="project-actions" id="project-actions" hidden>
+        <a class="action" id="synthetic-source" href="/api/workbench/synthetic-source" download hidden>下载模拟原始数据</a>
+        <a class="action" id="stage2-link" href="/stage2" hidden>进入模块接入与运行</a>
+      </div>
     </header>
 
     <section id="load-state" class="panel" aria-label="报告读取状态">

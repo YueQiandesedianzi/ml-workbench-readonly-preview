@@ -1,5 +1,6 @@
 """Read-only HTTP contract for the stage-one freeze summary."""
 
+import hashlib
 import json
 from http.client import HTTPConnection
 from pathlib import Path
@@ -88,4 +89,31 @@ class PreflightPreviewTests(TestCase):
                 self.assertEqual(self.request("GET", endpoint, {"Sec-Fetch-Site": "cross-site"})[0], 403)
                 self.assertEqual(self.request("POST", endpoint)[0], 405)
                 report_file.write_text('{"schema_version": 0}', encoding="utf-8")
+                self.assertEqual(self.request("GET", endpoint)[0], 503)
+
+    def test_synthetic_source_download_requires_matching_report_and_digest(self):
+        endpoint = "/api/workbench/synthetic-source"
+        with TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            raw = root / "sources" / "synthetic_pu_tensile.csv"
+            raw.parent.mkdir()
+            body = b"formulation_id,tensile_strength_mpa\nF01,25.4\n"
+            raw.write_bytes(body)
+            report = root / "preflight.json"
+            document = {"schema_version": 1, "tasks": [{
+                "id": "synthetic-pu-tensile",
+                "source": {"path": "sources/synthetic_pu_tensile.csv",
+                           "sha256": hashlib.sha256(body).hexdigest()},
+            }]}
+            with patch.object(server, "PREFLIGHT_REPORT", report):
+                report.write_text(json.dumps(document), encoding="utf-8")
+                self.assertEqual(self.request("GET", endpoint)[0], 404)
+                document["data_kind"] = "synthetic"
+                report.write_text(json.dumps(document), encoding="utf-8")
+                self.assertEqual(self.request("GET", endpoint, {"Host": "example.net"})[0], 403)
+                self.assertEqual(self.request("GET", endpoint + "?source=other.csv")[0], 404)
+                status, headers, actual = self.request("GET", endpoint)
+                self.assertEqual((status, actual), (200, body))
+                self.assertEqual(headers["Content-Disposition"], 'attachment; filename="synthetic_pu_tensile.csv"')
+                raw.write_bytes(b"unexpected replacement")
                 self.assertEqual(self.request("GET", endpoint)[0], 503)

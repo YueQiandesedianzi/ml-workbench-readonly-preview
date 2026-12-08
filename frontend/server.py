@@ -49,6 +49,7 @@ REPRODUCTION_MODULES = {
 WORKBENCH_ROUTES = {
     "/api/workbench/comparison": "comparison",
     "/api/workbench/preflight": "preflight",
+    "/api/workbench/synthetic-source": "synthetic-source",
     f"/api/workbench/{REPRODUCTION_FILE}": "archive",
     "/api/workbench/module-source": "source",
 }
@@ -368,6 +369,28 @@ def _workbench_preflight(path: Path) -> dict:
     return document
 
 
+SYNTHETIC_SOURCE = "sources/synthetic_pu_tensile.csv"
+SYNTHETIC_SOURCE_LIMIT = 1024 * 1024
+
+
+def _workbench_synthetic_source(preflight: Path, report: dict) -> bytes:
+    """Serve only the synthetic CSV named by the configured report and verified by its digest."""
+    if report.get("data_kind") != "synthetic":
+        raise FileNotFoundError("no synthetic source")
+    task = next((item for item in report["tasks"] if item.get("id") == "synthetic-pu-tensile"), {})
+    source = task.get("source")
+    if not isinstance(source, dict) or source.get("path") != SYNTHETIC_SOURCE:
+        raise FileNotFoundError("no synthetic source")
+    path = preflight.parent / SYNTHETIC_SOURCE
+    if path.resolve(strict=True) != path or not path.is_file():
+        raise FileNotFoundError(path.name)
+    with path.open("rb") as handle:
+        payload = handle.read(SYNTHETIC_SOURCE_LIMIT + 1)
+    if len(payload) > SYNTHETIC_SOURCE_LIMIT or hashlib.sha256(payload).hexdigest() != source.get("sha256"):
+        raise ValueError("synthetic source does not match the registered digest")
+    return payload
+
+
 def _workbench_module_source(comparison: dict, archive_bytes: bytes, round_id: str | None = None) -> dict:
     records = set()
     for run in comparison["runs"]:
@@ -553,6 +576,20 @@ class Handler(BaseHTTPRequestHandler):
 
         if not self._local_origin():
             return respond(403, {"error": "工作台交付物仅向本机同源页面开放。"})
+        if artifact == "synthetic-source":
+            if PREFLIGHT_REPORT is None:
+                return respond(404, {"error": "当前工作区没有模拟原始数据。"})
+            try:
+                source = _workbench_synthetic_source(PREFLIGHT_REPORT, _workbench_preflight(PREFLIGHT_REPORT))
+            except FileNotFoundError:
+                return respond(404, {"error": "当前工作区没有模拟原始数据。"})
+            except (OSError, ValueError, RuntimeError):
+                return respond(503, {"error": "模拟原始数据与登记记录不一致。"})
+            return self._send(
+                200, source, "text/csv; charset=utf-8",
+                extra_headers={"Cache-Control": "no-store",
+                               "Content-Disposition": 'attachment; filename="synthetic_pu_tensile.csv"'},
+            )
         if artifact == "preflight":
             if PREFLIGHT_REPORT is None:
                 return respond(200, {"configured": False, "ready": False, "message": "使用 --preflight-report 指定冻结预检报告。"})

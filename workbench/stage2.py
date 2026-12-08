@@ -79,7 +79,7 @@ class Stage2Workspace:
         self._approved_tasks()
         self.registry = ModuleRegistry(self.state / "modules")
 
-    def _report(self) -> tuple[str, list[dict]]:
+    def _report(self) -> tuple[str, dict]:
         try:
             payload = self.preflight.read_bytes()
             report = json.loads(payload)
@@ -92,14 +92,17 @@ class Stage2Workspace:
         ids = [_identifier(task.get("id"), "冻结任务 ID") for task in tasks]
         if len(ids) != len(set(ids)):
             raise core.WorkbenchError("冻结报告中任务 ID 重复。")
-        return core.sha256_bytes(payload), tasks
+        return core.sha256_bytes(payload), report
 
-    def _approved_tasks(self) -> list[dict]:
-        digest, tasks = self._report()
+    def _approved_report(self) -> dict:
+        digest, report = self._report()
         approval = core.read_json(self.approval_path)
         if approval.get("preflight_sha256") != digest:
             raise core.WorkbenchError("冻结预检报告与本地验收时的摘要不一致。")
-        return tasks
+        return report
+
+    def _approved_tasks(self) -> list[dict]:
+        return self._approved_report()["tasks"]
 
     def public_approval(self) -> dict | None:
         approval = core.read_json(self.approval_path)
@@ -132,10 +135,12 @@ class Stage2Workspace:
         return project, protocol_id
 
     def catalog(self) -> dict:
-        tasks = self._approved_tasks()
+        report = self._approved_report()
+        tasks = report["tasks"]
         runs = self._recorded_runs()
         return {
             "ready": True,
+            "data_kind": report.get("data_kind", "public"),
             "tasks": [
                 {**{key: task[key] for key in ("id", "title", "task_type", "rows", "labels")},
                  "protocol_id": task["freeze"]["protocol_id"]}
