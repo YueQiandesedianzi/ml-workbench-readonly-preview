@@ -4,11 +4,11 @@
 [data-task-status][data-level="blocked"] { background: #fcebe8; color: #892f2a; }
 #project-head.has-task-directory h1 { font-size: clamp(22px, 3vw, 29px); }
 #task-directory {
-  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 16px 0 24px;
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 15px 0 23px;
 }
 #task-directory a {
-  display: flex; flex-direction: column; justify-content: center; padding: 10px 13px; min-height: 46px;
-  background: var(--surface); border: 1px solid var(--rule); border-radius: 6px;
+  display: flex; flex-direction: column; justify-content: center; padding: 8px 12px; min-height: 42px;
+  background: var(--surface); border: 1px solid var(--rule); border-radius: 7px;
   font-size: 14px; font-weight: 700; text-decoration: none;
 }
 #task-directory a:hover { background: var(--light-green); border-color: var(--green); }
@@ -22,17 +22,17 @@
 .task-heading {
   display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin-top: 5px;
 }
-.task-heading :is(h1, h2) { margin: 0; font-size: clamp(29px, 4vw, 44px); line-height: 1.18; letter-spacing: -.035em; }
-.task-summary { margin-top: 16px; background: var(--surface); border: 1px solid var(--rule); border-radius: 10px; }
+.task-heading :is(h1, h2) { margin: 0; font-size: clamp(27px, 3.3vw, 37px); line-height: 1.18; letter-spacing: -.025em; }
+.task-summary { margin-top: 14px; background: var(--surface); border: 1px solid #bed4c6; border-radius: 10px; }
 .summary-metrics {
-  display: grid; grid-template-columns: repeat(auto-fit, minmax(122px, 1fr)); gap: 8px; padding: 12px;
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(122px, 1fr)); gap: 8px; padding: 11px;
 }
 .summary-metrics:empty { display: none; }
 .summary-metric {
-  display: flex; flex-direction: column; justify-content: center; min-height: 64px; padding: 7px 11px;
-  background: var(--paper); border: 1px solid var(--rule); border-radius: 6px; text-decoration: none;
+  display: flex; flex-direction: column; justify-content: center; min-height: 60px; padding: 7px 11px;
+  background: var(--paper); border: 1px solid transparent; border-radius: 6px; text-decoration: none;
 }
-.summary-value { color: var(--ink); font-size: 25px; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.summary-value { color: var(--ink); font-size: 24px; line-height: 1.15; font-variant-numeric: tabular-nums; }
 .summary-label { color: var(--muted); font-size: 13px; margin-top: 3px; overflow-wrap: anywhere; }
 .summary-metric:hover { border-color: var(--green); background: var(--light-green); }
 .summary-metric:hover .summary-label { text-decoration: underline; }
@@ -47,7 +47,7 @@
 .summary-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-inline-start: auto; }
 .summary-primary { color: white; background: var(--green); }
 .summary-primary:hover { background: #194938; border-color: #194938; }
-.task-nav { display: flex; flex-wrap: wrap; gap: 4px 22px; margin-top: 11px; border-bottom: 1px solid var(--rule); }
+.task-nav { display: flex; flex-wrap: wrap; gap: 4px 22px; margin-top: 10px; border-bottom: 1px solid var(--rule); }
 .task-nav a {
   display: inline-flex; align-items: center; min-height: 40px; padding: 0 2px;
   font-size: 14px; text-decoration: none;
@@ -91,6 +91,7 @@
 }
 .workflow-step:hover, .workflow-step[aria-pressed="true"] { border-color: var(--green); }
 .workflow-step[aria-pressed="true"] { background: var(--light-green); }
+.task [aria-label="节点详情"] { border-color: #bed4c6; }
 .node-status { color: var(--muted); font-size: 12px; }
 .node-status:is([data-level="warning"], [data-level="awaiting_review"], [data-level="awaiting_freeze"]) { color: var(--amber); }
 .node-status[data-level="blocked"] { color: #892f2a; }
@@ -138,6 +139,7 @@
   #task-directory { gap: 6px; margin: 12px 0 20px; }
   #task-directory a { min-height: 40px; padding: 7px 10px; }
   .summary-actions { margin-inline-start: 0; }
+  .summary-metrics { grid-template-columns: repeat(auto-fit, minmax(105px, 1fr)); }
   .task-nav { column-gap: 14px; }
   .workflow-steps { --trunk-width: 94px; }
   .workflow-step { gap: 2px 8px; }

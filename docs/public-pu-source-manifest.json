@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "datasets": [
+    {
+      "filename": "DMA4.csv",
+      "url": "https://github.com/LCL0216/Machine-Learning-Frameworks/blob/5494ca182edbd698f49d4df3ee126bf540956aaa/github/DMA4/DMA4.csv",
+      "git_sha": "5494ca182edbd698f49d4df3ee126bf540956aaa",
+      "sha256": "38648096b6d073f531ad931c383525df909461c0637010cf014bb6121960b740"
+    },
+    {
+      "filename": "classification_gopujian.csv",
+      "url": "https://github.com/big-material/RPUF/blob/4792998614625c6cd2b2f598547a15996bc049c6/01-predict/03-classification/EXCEL/classification_gopujian.csv",
+      "git_sha": "4792998614625c6cd2b2f598547a15996bc049c6",
+      "sha256": "30e421b5d12c37ed1bb46995bdf1d32b64eb232284641cd541f5fe7b010d56cb"
+    }
+  ]
+}

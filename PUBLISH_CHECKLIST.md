@@ -1,7 +1,7 @@
 # 发布清单（只读回放版）
 
 > 适用范围：`v0.1.0-readonly-preview`（独立 Web 回放 + 门禁视图 + Host-only 插件）。
-> 勾选状态记录的是**实际执行过**的动作；未公开（仓库仍为 private）的项目保持未勾选。
+> 勾选状态记录该版本发布时实际执行过的动作。
 
 - [x] 确认发布范围是“只读回放版”，不把完整交互版的审查结论混用过来。
 - [x] 许可证采用 MIT，版权人已填 `YueQiandesedianzi`（见 `LICENSE`）。
@@ -11,7 +11,7 @@
 - [x] 执行 `git diff --cached --check`、`git status --short`，确认没有个人会话、日志或缓存（`__pycache__`、`frontend/sessions` 均在 `.gitignore` 中，工作树 clean）。
 - [ ] 为仓库启用可用的 Secret Scanning / Push Protection（私有仓库需相应套餐；Actions 已启用并跑 `check.yml`）。
 - [x] 先创建空仓库、再由本地首次提交推送，未把原工作区历史或其他项目带入。
-- [ ] 首次**公开**后再访问六个案例与 README 图片链接，并确认发布标签（`v0.1.0-readonly-preview` 已创建，但仓库当前为 private）。
+- [ ] 确认公开访问时六个案例的展示和 README 图片链接正常，并核对已创建的 `v0.1.0-readonly-preview` 标签。
 
 ## 实际执行过的命令
 
