@@ -515,14 +515,17 @@ function syncCaseNavigation() {
 }
 
 /* ---- URL hash 深链：#case=<file> / #project，可分享、刷新与前进后退保留视图 ---- */
-let lastWrittenHash = "";
 let projectLoadVersion = 0;
 
 /** 用 pushState 写锚点：不产生 hashchange，前进/后退由 popstate 驱动。 */
 function writeHash(hash) {
   if (!hash || location.hash === hash) return;
-  lastWrittenHash = hash;
   history.pushState({ anchor: hash }, "", hash);
+}
+
+function navigateTo(hash) {
+  writeHash(hash);
+  return handleNavigation();
 }
 
 function caseHash(file) {
@@ -576,10 +579,7 @@ async function handleNavigation() {
   await applyHashTarget(target);
 }
 
-window.addEventListener("hashchange", () => {
-  if (location.hash === lastWrittenHash) return; // pushState 写入的锚点无需回退重放
-  handleNavigation();
-});
+window.addEventListener("hashchange", handleNavigation);
 window.addEventListener("popstate", handleNavigation);
 
 function showSkeleton() {
@@ -682,14 +682,13 @@ async function init() {
 $("#caseList").addEventListener("click", (event) => {
   const button = event.target.closest(".case-item");
   if (!button) return;
-  // 只写 hash，渲染统一交给 hashchange（单一事实源）；同案例重点击也回案例视图
-  writeHash(caseHash(button.dataset.file));
+  navigateTo(caseHash(button.dataset.file));
 });
-$("#mobileCaseSelect").addEventListener("change", (event) => writeHash(caseHash(event.target.value)));
-$("#projectEntry").addEventListener("click", () => writeHash("#project"));
+$("#mobileCaseSelect").addEventListener("change", (event) => navigateTo(caseHash(event.target.value)));
+$("#projectEntry").addEventListener("click", () => navigateTo("#project"));
 $("#backToCases").addEventListener("click", () => {
   const target = currentCase || (allCases[0] || {}).file;
-  if (target) writeHash(caseHash(target));
+  if (target) navigateTo(caseHash(target));
 });
 $("#gateArtifacts").addEventListener("click", (event) => {
   const button = event.target.closest(".artifact-view");

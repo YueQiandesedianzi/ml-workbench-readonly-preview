@@ -223,6 +223,10 @@ async function main() {
       assert(gateAudit.overlaps.length === 0, "门禁视图存在文本重叠");
       assert(gateAudit.clipped.length === 0, "门禁视图存在横向溢出");
       await shot("机器学习建模探索工作台-界面预览-门禁视图.png");
+      await evaluate("document.querySelector('#backToCases').click()");
+      if (!await waitFor("document.querySelector('#stats').classList.contains('hidden')", false)) {
+        throw new Error("门禁视图未返回案例");
+      }
     }
 
     assert(exceptions.length === 0, "浏览器异常：" + exceptions.join(" | "));
@@ -240,7 +244,8 @@ async function main() {
     }
     const resolved = path.resolve(profile);
     if (!resolved.startsWith(path.join(os.tmpdir(), "ml-workbench-ui-"))) throw new Error("临时 profile 路径异常");
-    await fs.rm(resolved, { recursive: true, force: true });
+    // Chrome subprocesses can still write to the profile after the main process exits.
+    await fs.rm(resolved, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 
   if (failures.length) {
