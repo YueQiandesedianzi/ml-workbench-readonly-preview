@@ -23,8 +23,8 @@ const EXPECT_GATE = args.includes("--require-gate");
 
 const CHROME_CANDIDATES = [
   process.env.CHROME_PATH,
-  "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
-  "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe",
+  ...[process.env.ProgramFiles, process.env["ProgramFiles(x86)"], process.env.LOCALAPPDATA]
+    .filter(Boolean).map((directory) => path.join(directory, "Google", "Chrome", "Application", "chrome.exe")),
   "/usr/bin/google-chrome",
   "/usr/bin/google-chrome-stable",
   "/usr/bin/chromium",
@@ -149,10 +149,12 @@ async function main() {
       await fs.mkdir(SHOT_DIR, { recursive: true });
       await fs.writeFile(path.join(SHOT_DIR, name), Buffer.from(result.data, "base64"));
     };
+    const caseHasRounds = "Boolean(document.querySelector('#rounds .round:not(.skel)'))";
     const goto = async (width, height, mobile) => {
       await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile });
       await send("Page.navigate", { url: URL_BASE + "/" });
       if (!await waitFor("document.querySelectorAll('.case-item').length", 6)) throw new Error("案例列表未就绪");
+      if (!await waitFor(caseHasRounds, true)) throw new Error("案例内容未就绪");
     };
 
     await send("Page.enable");
@@ -223,6 +225,10 @@ async function main() {
       assert(gateAudit.overlaps.length === 0, "门禁视图存在文本重叠");
       assert(gateAudit.clipped.length === 0, "门禁视图存在横向溢出");
       await shot("机器学习建模探索工作台-界面预览-门禁视图.png");
+      await evaluate("document.querySelector('#backToCases').click()");
+      if (!await waitFor(caseHasRounds + " && !document.querySelector('#stats').classList.contains('hidden')", true)) {
+        throw new Error("门禁视图未返回案例");
+      }
     }
 
     assert(exceptions.length === 0, "浏览器异常：" + exceptions.join(" | "));
@@ -240,7 +246,8 @@ async function main() {
     }
     const resolved = path.resolve(profile);
     if (!resolved.startsWith(path.join(os.tmpdir(), "ml-workbench-ui-"))) throw new Error("临时 profile 路径异常");
-    await fs.rm(resolved, { recursive: true, force: true });
+    // Chrome subprocesses can still write to the profile after the main process exits.
+    await fs.rm(resolved, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 
   if (failures.length) {

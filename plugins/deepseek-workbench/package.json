@@ -2,7 +2,7 @@
   "name": "@local/ml-workbench-readonly",
   "version": "0.1.0",
   "private": true,
-  "description": "Read-only replay of the six curated ML workbench event logs inside DeepSeek Harness.",
+  "description": "Frozen PU preflight, module workspace and curated ML workbench replay in DeepSeek Harness.",
   "type": "module",
   "exports": {
     ".": "./index.js",
@@ -14,6 +14,9 @@
     "index.js",
     "replay.py",
     "m1_projects.py",
+    "preflight_data.js",
+    "stage2_actions.py",
+    "stage2_view.js",
     "cordis.patch.yml",
     "locale/*.json",
     "docs",

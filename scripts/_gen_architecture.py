@@ -19,6 +19,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import struct
 import unicodedata
 import warnings
@@ -339,9 +340,12 @@ class Diagram:
         except ImportError as exc:
             raise RuntimeError("生成 PNG 需要现有开发依赖：python -m pip install -r requirements-dev.txt") from exc
 
-        for font_path in (Path("C:/Windows/Fonts/msyh.ttc"), Path("C:/Windows/Fonts/simhei.ttf")):
-            if font_path.is_file():
-                font_manager.fontManager.addfont(str(font_path))
+        windows_root = os.environ.get("WINDIR")
+        if windows_root:
+            for filename in ("msyh.ttc", "simhei.ttf"):
+                font_path = Path(windows_root, "Fonts", filename)
+                if font_path.is_file():
+                    font_manager.fontManager.addfont(font_path)
         selected = None
         for family in CJK_FONTS:
             try:

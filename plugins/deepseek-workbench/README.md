@@ -1,11 +1,24 @@
-# DeepSeek Harness 插件版（Host-only 只读回放）
+# DeepSeek Harness 工作台适配
 
-> 状态：**Host 适配层已实现并验证；本包不包含 Client 页面。**
-> 基线：`v0.1.0-readonly-preview`。仓库已初始化本地 Git 但尚无远端与发布标签，因此本文不以提交哈希指代版本。
+> 本包由 DSH Host 提供策展案例、项目摘要和冻结运行页面。
 
 ## 这是一个什么形态的插件
 
-本包只注册一个 **Host 侧只读 HTTP 资源**，把六个策展案例的 `GET` 结果交给 DeepSeek Harness 的前端消费：
+本包在 DSH Host 提供公开 PU 冻结预检、已保存结果和策展案例。启用本地模块工作区后，也可在登录的 DSH 所有者会话里导入和收录模块。
+
+| 路径 | 内容 |
+| --- | --- |
+| `/_dsh/ml-workbench/preflight` | 公开 PU 的回归、二分类和多分类预检。每项显示状态摘要，同页跳转到对应明细 |
+| `/_dsh/ml-workbench/stage2` | 选择冻结任务并查看已保存的折外与开发验证结果 |
+| `/_dsh/ml-workbench/modules` | 按稳定模板导入 Python 源码，检查模板并用独立小样本试跑。确认后提交到本地模块 Git，再按冻结划分运行 |
+| `/_dsh/ml-workbench/projects` | 项目和运行的只读 JSON |
+| `/_dsh/ml-workbench/cases` | 六个策展案例 |
+
+将插件配置的 `projectsRoot` 指向冻结验收目录下的 `projects`，然后在 DSH 本地宿主打开
+`/_dsh/ml-workbench/preflight`。验收记录须和当前冻结报告的 SHA-256 一致，预检才能进入第 2 阶段。
+启用 `enableModuleActions` 后，预检的下一步会进入模块工作区并预选当前任务。用 DSH 本地网页的所有者会话访问模块工作区。
+
+策展案例的读取路径如下：
 
 ```text
 Harness Client / 前端
@@ -20,8 +33,8 @@ replay.py ──import──> frontend/server.py 的 reconstruct_case / parse_ev
 根目录六份 events*.jsonl（事实源）
 ```
 
-- **没有** `client.js`，**没有**自定义侧边栏入口或 Harness 内嵌页面；`package.json` 也不再声明 `dsh.client`。
-- 不调用 DeepSeek 模型、不执行训练、不写入事件、不启动原型脚本。
+- 页面由 Host 渲染，可通过宿主地址直接打开。
+- 案例回放仅从已有事件构建页面。
 - 与独立 Web 回放器共享同一份事实数据与同一套回放函数，因此两者结论一致，但不是同一个进程。
 
 早期文档中“通过 Host/Client 插件边界传递数据”“Client 注册到预期入口”的表述是针对尚未落盘的 Client 页面写的，**不属于当前交付**，已按实物更正。
@@ -32,6 +45,8 @@ replay.py ──import──> frontend/server.py 的 reconstruct_case / parse_ev
 | --- | --- |
 | `index.js` | Host 插件：注册 `/_dsh/ml-workbench/cases`，做来源校验、超时与输出上限控制，调用 `replay.py` |
 | `replay.py` | 受控适配器：只接受 `server.CASE_META` 的六个文件名，导入 `reconstruct_case` 并以 JSON 返回 |
+| `m1_projects.py`、`stage2_view.js` | 读取已保存的项目摘要并渲染第 2 阶段页面 |
+| `preflight_data.js`、`stage2_actions.py` | 读取公开预检摘要，并把已授权的模块操作交给工作台冻结运行服务 |
 | `cordis.patch.yml` | 把 `@local/ml-workbench-readonly` 插入 Harness bundle，默认 `workbenchRoot`/`pythonPath` 为空（自动探测） |
 | `package.json` | 包元数据；`dsh.bundle.patch` 指向上述 patch |
 | `locale/zh.json`、`locale/en.json`、`icon.svg` | 包内资源；当前 Host-only 形态不会在侧边栏渲染入口 |
@@ -52,12 +67,16 @@ replay.py ──import──> frontend/server.py 的 reconstruct_case / parse_ev
 
 ## 配置
 
-`cordis.patch.yml` 暴露两个配置项：
+`cordis.patch.yml` 提供这些配置项。
 
 | 键 | 默认 | 说明 |
 | --- | --- | --- |
 | `workbenchRoot` | 空 | 工作台项目根目录（含 `frontend/server.py` 与六份 `events*.jsonl`）。为空时取本包目录的上两级，即源码检出时的项目根 |
 | `pythonPath` | 空 | 解释器名称或路径。为空时 Windows 用 `python`，其他平台用 `python3` |
+| `projectsRoot` | 空 | 本地项目集合，留空时从工作台源码目录下的 `projects` 读取 |
+| `preflightReport` | 空 | 公开 PU 冻结报告文件。留空时从已配置的 `projectsRoot` 的上级读取 `preflight.json` |
+| `stage2State` | 空 | 带有 `approved-preflight.json` 的第 2 阶段状态目录。留空时使用验收目录的同级 `stage2` |
+| `enableModuleActions` | `false` | 在此 DSH 配置中启用模块工作区。导入、校验、收录及运行复用独立工作台的本地状态 |
 
 把本包从源码目录复制出去单独安装时，**必须显式设置 `workbenchRoot`**，否则上两级推算不会指向项目根。
 
@@ -80,13 +99,12 @@ python plugins/deepseek-workbench/replay.py --root . --case events_credit.jsonl
 node --check plugins/deepseek-workbench/index.js
 ```
 
-**本次实际执行并记录：** 上面的 `--root .` 全量调用与 `node --check` 均通过；`--case` 单案例路径由同一函数的白名单分支覆盖。
+本地 DSH Host 启动后，从仓库根目录运行 `python scripts/_check_dsh_host.py --require --url http://127.0.0.1:8781`
+核对案例、项目与访问控制。打开 `/_dsh/ml-workbench/preflight`，逐一点击三个任务的明细与下一步，确认任务下拉框及冻结协议对应。运行 `node --test tests/test_dsh_preflight_data.mjs` 验证看板字段与验收摘要。
 
-**未验证（不应表述为已通过）：** Host 路由在真实 Harness 进程内的端到端请求、任意真实浏览器/侧边栏集成、`workbenchRoot` 指向其他目录的安装态、非 Windows 平台、GitHub Actions。
+## 本地访问与封存
 
-## 只读边界
-
-- 只暴露上述一个 `GET` 资源，不提供写入、重跑、训练或模型调用路由。
+- 预检、结果和案例通过 `GET` 读取。模块写操作使用 DSH 所有者会话的同源 JSON `POST`。
+- 模块收录要求当前源码和参数对应的校验凭证。独立小样本来自生成数据，冻结运行只使用训练折和开发验证。
 - 案例名来自固定白名单，用户输入不会拼成任意文件系统路径或命令参数。
 - 错误信息被清洗并截断，不返回 traceback、进程命令行或本机目录。
-- 恢复任何写入或公网能力前，必须重新完成鉴权、同源/CSRF 防护、输入校验、并发与资源控制、错误脱敏与隔离执行。

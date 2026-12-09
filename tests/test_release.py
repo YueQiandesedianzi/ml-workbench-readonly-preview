@@ -18,6 +18,9 @@ from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
 RUN_PROTOTYPES = "--run-prototypes" in sys.argv
+# Replay metrics are recorded to four decimal places.
+REPLAY_METRIC_TOLERANCE = 1e-4
+FLOAT_ROUNDOFF = 1e-12
 if RUN_PROTOTYPES:
     sys.argv.remove("--run-prototypes")
 
@@ -54,19 +57,34 @@ def parse_events(path: Path) -> list[dict]:
 def sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
-def metric_signature(events: list[dict]) -> list[dict]:
-    return [event["payload"].get("metrics", {}) for event in events if event.get("type") == "run.completed"]
+def completed_runs(events: list[dict]) -> list[dict]:
+    return [event["payload"] for event in events if event.get("type") == "run.completed"]
 
 class PreviewTests(unittest.TestCase):
-    def assert_metrics_close(self, expected: list[dict], actual: list[dict]) -> None:
+    def assert_replay_runs(self, case: str, expected: list[dict], actual: list[dict]) -> None:
         self.assertEqual(len(expected), len(actual))
         for expected_run, actual_run in zip(expected, actual):
-            self.assertEqual(set(expected_run), set(actual_run))
-            for key, expected_value in expected_run.items():
-                actual_value = actual_run[key]
+            self.assertEqual(expected_run["config_snapshot"], actual_run["config_snapshot"])
+            self.assertEqual(expected_run["seed"], actual_run["seed"])
+            expected_metrics, actual_metrics = expected_run["metrics"], actual_run["metrics"]
+            self.assertEqual(set(expected_metrics), set(actual_metrics))
+            for key, expected_value in expected_metrics.items():
+                actual_value = actual_metrics[key]
                 if isinstance(expected_value, (int, float)) and not isinstance(expected_value, bool):
+                    tolerance = REPLAY_METRIC_TOLERANCE
+                    if (
+                        case == "events_meta.jsonl" and key == "roc_auc" and expected_run["seed"] == 42
+                        and expected_run["config_snapshot"] == {
+                            "model": "gbm", "feat": "raw", "n_estimators": 80, "lr": 0.1, "max_depth": 5,
+                        }
+                    ):
+                        # With the pinned libraries this AUC is 0.7692 on Windows and 0.7698 on Ubuntu.
+                        tolerance = 6e-4
                     self.assertTrue(
-                        math.isclose(float(expected_value), float(actual_value), rel_tol=1e-9, abs_tol=1e-4),
+                        math.isclose(
+                            float(expected_value), float(actual_value),
+                            rel_tol=1e-9, abs_tol=tolerance + FLOAT_ROUNDOFF,
+                        ),
                         f"Metric {key}: expected {expected_value}, got {actual_value}",
                     )
                 else:
@@ -220,7 +238,13 @@ class PreviewTests(unittest.TestCase):
                     generated = parse_events(work / name)
                     self.assertEqual(len(generated), event_count)
                     self.assertEqual(sum(e["type"] == "round.closed" for e in generated), round_count)
-                    self.assert_metrics_close(metric_signature(parse_events(ROOT / name)), metric_signature(generated))
+                    recorded = parse_events(ROOT / name)
+                    self.assert_replay_runs(name, completed_runs(recorded), completed_runs(generated))
+                    if name == "events_meta.jsonl":
+                        self.assertEqual(
+                            [event["payload"]["action"] for event in recorded if event["type"] == "decision.recorded"],
+                            [event["payload"]["action"] for event in generated if event["type"] == "decision.recorded"],
+                        )
                     print(f"isolated run passed: {name} ({event_count} events, {round_count} rounds)")
         for name, old_hash in before.items():
             self.assertEqual(sha256(ROOT / name), old_hash, f"Original log changed: {name}")

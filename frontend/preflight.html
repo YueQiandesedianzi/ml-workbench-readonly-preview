@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f7f7f2">
+  <title>冻结预检 · 机器学习建模工作台</title>
+  <link rel="stylesheet" href="/workbench-shell.css">
+  <link rel="stylesheet" href="/preflight.css">
+  <script defer src="/preflight.js"></script>
+</head>
+<body>
+  <header class="mast">
+    <div class="wrap mast-inner">
+      <div class="brand">机器学习建模探索工作台</div>
+    </div>
+  </header>
+  <main class="wrap">
+    <header class="project-head" id="project-head">
+      <div>
+        <p class="context">第 1 阶段</p>
+        <h1 id="report-title">公开 PU 数据冻结预检</h1>
+        <p id="overview" class="muted"></p>
+      </div>
+    </header>
+
+    <section id="load-state" class="panel" aria-label="报告读取状态">
+      <p id="load-message" role="status">正在读取报告…</p>
+      <button id="reload" type="button" hidden>重新读取</button>
+    </section>
+
+    <div id="report" hidden>
+      <nav id="task-directory" aria-label="验收任务目录"></nav>
+      <div id="task-list"></div>
+      <section id="report-notes" class="panel" aria-labelledby="notes-title">
+        <h2 id="notes-title">验收报告</h2>
+        <ul id="notes-list"></ul>
+        <a class="action" id="report-json" href="/api/workbench/preflight" target="_blank" rel="noopener">查看报告 JSON</a>
+      </section>
+    </div>
+
+    <template id="task-template">
+      <article class="task">
+        <header class="task-head">
+          <p class="context" data-task-context hidden></p>
+          <div class="task-heading">
+            <h2 data-task-title></h2>
+            <span class="tag" data-task-status hidden></span>
+          </div>
+          <p class="muted" data-task-subtitle></p>
+          <section class="task-summary" aria-label="预检状态摘要" data-task-summary hidden>
+            <div class="summary-metrics" data-summary-metrics></div>
+            <div class="summary-footer">
+              <div class="summary-evidence">
+                <a data-summary-leakage></a>
+                <a data-summary-coverage hidden></a>
+              </div>
+              <div class="summary-actions">
+                <a class="action summary-primary" href="/stage2" data-summary-next>进入模块接入与运行</a>
+                <a class="action" href="/api/workbench/synthetic-source" download data-summary-source>下载模拟原始数据</a>
+              </div>
+            </div>
+          </section>
+          <nav class="task-nav" data-task-nav aria-label="任务内容"></nav>
+        </header>
+        <section class="layout" data-section="flow" aria-label="建模流程">
+          <div class="panel">
+            <div class="panel-head">
+              <div><h3>建模流程</h3><p class="muted">选择节点查看配置与证据。</p></div>
+            </div>
+            <ol class="workflow-steps" data-workflow-steps aria-label="建模步骤"></ol>
+          </div>
+          <aside class="panel" aria-label="节点详情">
+            <div data-inspect-content aria-live="polite"></div>
+            <a class="action inspect-link" data-inspect-link hidden></a>
+          </aside>
+        </section>
+        <section class="layout" data-section="data" aria-label="数据与预处理">
+          <div class="panel-slot" data-feature-panel></div>
+          <aside class="panel-stack" data-audit-panel aria-label="数据预检"></aside>
+        </section>
+        <section class="layout chart-layout" data-section="results" aria-label="结果">
+          <div class="panel-slot" data-distribution-panel></div>
+          <aside class="panel-slot" data-freeze-panel aria-label="冻结协议摘要"></aside>
+        </section>
+        <section data-section="records" data-source-panel aria-label="复现记录"></section>
+      </article>
+    </template>
+  </main>
+</body>
+</html>

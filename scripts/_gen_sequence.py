@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+import os
 from pathlib import Path
 
 ASSETS = Path(__file__).resolve().parents[1] / "docs" / "assets"
@@ -9,10 +10,12 @@ import matplotlib.pyplot as plt
 from matplotlib import font_manager
 from matplotlib.patches import FancyBboxPatch
 
-try:
-    font_manager.fontManager.addfont(r"C:/Windows/Fonts/msyh.ttc")
+windows_root = os.environ.get("WINDIR")
+yahei_font = Path(windows_root, "Fonts", "msyh.ttc") if windows_root else None
+if yahei_font and yahei_font.is_file():
+    font_manager.fontManager.addfont(yahei_font)
     plt.rcParams["font.family"] = "Microsoft YaHei"
-except Exception:
+else:
     plt.rcParams["font.sans-serif"] = ["Microsoft YaHei", "SimHei", "DejaVu Sans"]
 plt.rcParams["axes.unicode_minus"] = False
 

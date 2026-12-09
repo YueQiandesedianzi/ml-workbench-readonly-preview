@@ -15,17 +15,22 @@ jobs:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
+    env:
+      PYTHONIOENCODING: utf-8
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
           cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            constraints-ci.txt
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
       - name: Install prototype dependencies
-        run: python -m pip install -r requirements.txt
+        run: python -m pip install -r requirements.txt -c constraints-ci.txt
       - name: Test replay, HTTP and isolated prototypes
         run: python tests/test_release.py -v --run-prototypes
       - name: Test MMS integration and contract-driven prototypes

@@ -6,7 +6,7 @@
   · 静态托管单页前端（index.html / app.js / styles.css）
   · GET  /api/cases            列出六个策展案例
   · GET  /api/case?name=...    回放重建案例视图（仅策展事件）
-  · POST 任意路径             一律返回 405；只读版不暴露重跑或人工写入
+  · --stage2-state            为本机冻结项目开启模块登记与运行
 
 运行：python server.py  （然后浏览器打开 http://127.0.0.1:8000）
 仅依赖 Python 标准库；仅回放随仓库发布的事件快照，不创建会话文件。
@@ -14,19 +14,45 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import secrets
 import sys
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from io import BytesIO
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
+from zipfile import BadZipFile, ZipFile
 
 FRONTEND = Path(__file__).resolve().parent
 WORKSPACE = FRONTEND.parent
 SESSIONS = FRONTEND / "sessions"
 PROJECTS = []
+WORKBENCH_PROJECT: Path | None = None
+PREFLIGHT_REPORT: Path | None = None
+STAGE2 = None
+STAGE2_ENDPOINT = "/api/workbench/stage2"
+STAGE3_ENDPOINT = "/api/workbench/stage3"
+STAGE2_ACTIONS = {"drafts", "validate", "confirm", "run"}
+STAGE2_BODY_LIMIT = 512 * 1024
+COMPARISON_FILE = "comparison.json"
+REPRODUCTION_FILE = "pu-viscosity-repro.zip"
+REPRODUCTION_MODULE = "workbench/algorithms/random_forest.py"
+REPRODUCTION_MODULES = {
+    REPRODUCTION_MODULE,
+    "workbench/algorithms/random_forest_log.py",
+    "workbench/algorithms/andrade.py",
+    "workbench/algorithms/andrade_full_curve.py",
+}
+WORKBENCH_ROUTES = {
+    "/api/workbench/comparison": "comparison",
+    "/api/workbench/preflight": "preflight",
+    "/api/workbench/synthetic-source": "synthetic-source",
+    f"/api/workbench/{REPRODUCTION_FILE}": "archive",
+    "/api/workbench/module-source": "source",
+}
 
 # 案例标题含中文：在 GBK 等本地代码页的控制台上直接 print 会乱码或抛错，
 # 统一把标准输出切换为 UTF-8（可重定向），旧接口不可用时静默跳过。
@@ -309,6 +335,93 @@ def reconstruct_case(events: list[dict]) -> dict:
 
 # ------------------------- HTTP 服务 -------------------------
 
+def _workbench_artifact(root: Path, name: str) -> Path:
+    """只解析配置项目的固定交付物，拒绝重定向的目录或文件。"""
+    expected = root / "deliverables" / name
+    if expected.resolve(strict=True) != expected or not expected.is_file():
+        raise FileNotFoundError(name)
+    return expected
+
+
+def _workbench_comparison(root: Path) -> dict:
+    document = json.loads(_workbench_artifact(root, COMPARISON_FILE).read_text(encoding="utf-8"))
+    if (
+        not isinstance(document, dict)
+        or document.get("schema_version") != 1
+        or not all(isinstance(document.get(key), dict) for key in ("project", "dataset", "protocol"))
+        or not isinstance(document.get("runs"), list)
+        or not all(isinstance(run, dict) for run in document["runs"])
+    ):
+        raise ValueError("unsupported comparison")
+    return document
+
+
+def _workbench_preflight(path: Path) -> dict:
+    """Read the configured summary. The request never supplies a file path."""
+    if path.resolve(strict=True) != path or not path.is_file():
+        raise FileNotFoundError(path.name)
+    document = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(document, dict) or document.get("schema_version") != 1:
+        raise ValueError("unsupported preflight report")
+    tasks = document.get("tasks")
+    if not isinstance(tasks, list) or not all(isinstance(task, dict) for task in tasks):
+        raise ValueError("invalid preflight tasks")
+    return document
+
+
+SYNTHETIC_SOURCE = "sources/synthetic_pu_tensile.csv"
+SYNTHETIC_SOURCE_LIMIT = 1024 * 1024
+
+
+def _workbench_synthetic_source(preflight: Path, report: dict) -> bytes:
+    """Serve only the synthetic CSV named by the configured report and verified by its digest."""
+    if report.get("data_kind") != "synthetic":
+        raise FileNotFoundError("no synthetic source")
+    task = next((item for item in report["tasks"] if item.get("id") == "synthetic-pu-tensile"), {})
+    source = task.get("source")
+    if not isinstance(source, dict) or source.get("path") != SYNTHETIC_SOURCE:
+        raise FileNotFoundError("no synthetic source")
+    path = preflight.parent / SYNTHETIC_SOURCE
+    if path.resolve(strict=True) != path or not path.is_file():
+        raise FileNotFoundError(path.name)
+    with path.open("rb") as handle:
+        payload = handle.read(SYNTHETIC_SOURCE_LIMIT + 1)
+    if len(payload) > SYNTHETIC_SOURCE_LIMIT or hashlib.sha256(payload).hexdigest() != source.get("sha256"):
+        raise ValueError("synthetic source does not match the registered digest")
+    return payload
+
+
+def _workbench_module_source(comparison: dict, archive_bytes: bytes, round_id: str | None = None) -> dict:
+    records = set()
+    for run in comparison["runs"]:
+        if round_id is not None and run.get("round_id") != round_id:
+            continue
+        algorithm = run.get("algorithm")
+        if not isinstance(algorithm, dict) or not isinstance(algorithm.get("path"), str):
+            continue
+        path = algorithm["path"].removeprefix("source/")
+        if path not in REPRODUCTION_MODULES or (round_id is None and path != REPRODUCTION_MODULE):
+            continue
+        checksum = algorithm.get("sha256")
+        if isinstance(checksum, str):
+            records.add((path, checksum.lower()))
+    if not records:
+        raise FileNotFoundError(round_id or REPRODUCTION_MODULE)
+    if len(records) != 1:
+        raise ValueError("ambiguous module registration")
+    module, registered_checksum = records.pop()
+    member = f"source/{module}"
+    with ZipFile(BytesIO(archive_bytes)) as archive:
+        entries = [entry for entry in archive.infolist() if entry.filename == member]
+        if len(entries) != 1 or entries[0].file_size > 256 * 1024:
+            raise ValueError("invalid module entry")
+        source = archive.read(entries[0])
+    checksum = hashlib.sha256(source).hexdigest()
+    if checksum != registered_checksum:
+        raise ValueError("mismatched module checksum")
+    return {"path": module, "sha256": checksum, "source": source.decode("utf-8")}
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):  # 静默日志
         pass
@@ -327,12 +440,43 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(body)
 
     def do_GET(self):
-        path = urlparse(self.path).path
+        parsed = urlparse(self.path)
+        path = parsed.path
         if path in ("/", "/index.html"):
             return self._send(200, (FRONTEND / "index.html").read_bytes(), "text/html; charset=utf-8")
-        if path in ("/app.js", "/styles.css"):
+        if path == "/viscosity":
+            return self._send(200, (FRONTEND / "viscosity.html").read_bytes(), "text/html; charset=utf-8")
+        if path == "/preflight":
+            return self._send(200, (FRONTEND / "preflight.html").read_bytes(), "text/html; charset=utf-8")
+        if path == "/stage2":
+            return self._send(200, (FRONTEND / "stage2.html").read_bytes(), "text/html; charset=utf-8")
+        if path == "/stage3":
+            return self._send(200, (FRONTEND / "stage3.html").read_bytes(), "text/html; charset=utf-8")
+        if path in (
+            "/app.js", "/styles.css", "/workbench-shell.css",
+            "/viscosity.js", "/viscosity.css", "/preflight.js", "/preflight.css",
+            "/stage2.js", "/stage2.css", "/stage3.js", "/stage3.css",
+        ):
             ctype = "application/javascript; charset=utf-8" if path.endswith(".js") else "text/css; charset=utf-8"
             return self._send(200, (FRONTEND / path.lstrip("/")).read_bytes(), ctype)
+        if path == STAGE2_ENDPOINT and not parsed.params and not parsed.query:
+            return self._send_stage2("catalog")
+        if path == STAGE3_ENDPOINT and not parsed.params and not parsed.query:
+            return self._send_stage2("catalog", stage=3)
+        if path in WORKBENCH_ROUTES:
+            artifact = WORKBENCH_ROUTES[path]
+            if parsed.params or (parsed.query and artifact != "source"):
+                return self._send(404, b'{"error":"not found"}')
+            round_id = None
+            if parsed.query:
+                try:
+                    query = parse_qs(parsed.query, keep_blank_values=True, strict_parsing=True, max_num_fields=1)
+                except ValueError:
+                    return self._send(404, b'{"error":"not found"}')
+                round_id = query.get("round_id", [""])[0]
+                if not round_id or len(round_id) > 80:
+                    return self._send(404, b'{"error":"not found"}')
+            return self._send_workbench_project(artifact=artifact, round_id=round_id)
         if path == "/api/cases":
             cases = []
             for m in CASE_META:
@@ -389,12 +533,12 @@ class Handler(BaseHTTPRequestHandler):
                                   ensure_ascii=False).encode("utf-8")
                 return self._send(200, body)
             projects = []
-            for raw in PROJECTS:
+            for index, raw in enumerate(PROJECTS, start=1):
                 try:
                     root = MMS.resolve_project(raw)
                     projects.append({"label": root.name, **MMS.project_view(root)})
                 except MMS.MmsError as exc:
-                    projects.append({"label": str(raw), "configured": False, "error": str(exc)})
+                    projects.append({"label": f"项目 {index}", "configured": False, "error": str(exc)})
             body = json.dumps({"configured": True, "readonly": True, "projects": projects},
                               ensure_ascii=False).encode("utf-8")
             return self._send(200, body)
@@ -412,6 +556,104 @@ class Handler(BaseHTTPRequestHandler):
                         continue
             return self._send(404, b'{"error":"not found"}')
         return self._send(404, b'{"error":"not found"}')
+
+    def _local_origin(self, *, require_origin: bool = False) -> bool:
+        hostnames = ("127.0.0.1", "localhost", "[::1]")
+        authorities = {*hostnames, *(f"{name}:{self.server.server_port}" for name in hostnames)}
+        hosts = self.headers.get_all("Host", [])
+        origins = self.headers.get_all("Origin", [])
+        return (len(hosts) == 1 and hosts[0].lower() in authorities
+                and (origins == [] and not require_origin
+                     or len(origins) == 1 and origins[0].lower() == f"http://{hosts[0].lower()}")
+                and self.headers.get("Sec-Fetch-Site") in (None, "none", "same-origin"))
+
+    def _send_workbench_project(self, *, artifact: str, round_id: str | None = None) -> None:
+        def respond(code: int, body: dict) -> None:
+            return self._send(
+                code, json.dumps(body, ensure_ascii=False).encode("utf-8"),
+                extra_headers={"Cache-Control": "no-store"},
+            )
+
+        if not self._local_origin():
+            return respond(403, {"error": "工作台交付物仅向本机同源页面开放。"})
+        if artifact == "synthetic-source":
+            if PREFLIGHT_REPORT is None:
+                return respond(404, {"error": "当前工作区没有模拟原始数据。"})
+            try:
+                source = _workbench_synthetic_source(PREFLIGHT_REPORT, _workbench_preflight(PREFLIGHT_REPORT))
+            except FileNotFoundError:
+                return respond(404, {"error": "当前工作区没有模拟原始数据。"})
+            except (OSError, ValueError, RuntimeError):
+                return respond(503, {"error": "模拟原始数据与登记记录不一致。"})
+            return self._send(
+                200, source, "text/csv; charset=utf-8",
+                extra_headers={"Cache-Control": "no-store",
+                               "Content-Disposition": 'attachment; filename="synthetic_pu_tensile.csv"'},
+            )
+        if artifact == "preflight":
+            if PREFLIGHT_REPORT is None:
+                return respond(200, {"configured": False, "ready": False, "message": "使用 --preflight-report 指定冻结预检报告。"})
+            try:
+                report = _workbench_preflight(PREFLIGHT_REPORT)
+            except FileNotFoundError:
+                return respond(200, {"configured": True, "ready": False, "message": "冻结预检报告尚待生成。"})
+            except (OSError, ValueError, RuntimeError):
+                return respond(503, {"error": "冻结预检报告读取失败。请检查文件及格式版本。"})
+            result = {"configured": True, "ready": True, "report": report}
+            if STAGE2 is not None:
+                from workbench.core import WorkbenchError
+
+                try:
+                    result["acceptance"] = STAGE2.public_approval()
+                except (WorkbenchError, OSError):
+                    result["acceptance"] = None
+            return respond(200, result)
+        if WORKBENCH_PROJECT is None:
+            if artifact != "comparison":
+                return respond(404, {"error": "尚未配置工作台项目。"})
+            return respond(200, {"configured": False, "ready": False, "message": "请使用 --workbench-project 指定项目目录。"})
+        try:
+            comparison = _workbench_comparison(WORKBENCH_PROJECT)
+        except FileNotFoundError:
+            if artifact != "comparison":
+                return respond(404, {"error": "尚未生成项目对比数据。"})
+            return respond(200, {"configured": True, "ready": False, "message": "项目的实验对比数据尚未生成。"})
+        except (OSError, ValueError, RuntimeError):
+            return respond(503, {"error": "项目对比数据暂不可读，或格式版本不受支持。"})
+        reproduction = comparison.get("reproduction")
+        checksum = reproduction.get("sha256") if isinstance(reproduction, dict) and reproduction.get("filename") == REPRODUCTION_FILE else None
+        archive = None
+        if isinstance(checksum, str) and len(checksum) == 64:
+            try:
+                archive = _workbench_artifact(WORKBENCH_PROJECT, REPRODUCTION_FILE)
+            except (OSError, RuntimeError):
+                pass
+        if artifact == "comparison":
+            return respond(200, {
+                "configured": True,
+                "ready": True,
+                "comparison": comparison,
+                "reproduction_available": archive is not None,
+            })
+        if archive is None:
+            return respond(404, {"error": "复现包尚未生成。"})
+        try:
+            body = archive.read_bytes()
+        except OSError:
+            return respond(503, {"error": "复现包暂不可读。"})
+        if hashlib.sha256(body).hexdigest() != checksum.lower():
+            return respond(409, {"error": "复现包与登记的 SHA-256 不一致。"})
+        if artifact == "source":
+            try:
+                return respond(200, _workbench_module_source(comparison, body, round_id))
+            except FileNotFoundError:
+                return respond(404, {"error": "本项目未登记可查看的算法源码。"})
+            except (BadZipFile, OSError, RuntimeError, ValueError):
+                return respond(409, {"error": "归档源码不可读，或与登记的模块 SHA-256 不一致。"})
+        return self._send(200, body, "application/zip", {
+            "Cache-Control": "no-store",
+            "Content-Disposition": f'attachment; filename="{REPRODUCTION_FILE}"',
+        })
 
     def _drain_body(self) -> None:
         """排空未读取的请求体，避免拒绝方法时连接被重置（Windows 下表现为 WinError 10053）。"""
@@ -434,8 +676,54 @@ class Handler(BaseHTTPRequestHandler):
         self.close_connection = True
         self._send(code, json.dumps(payload, ensure_ascii=False).encode("utf-8"), extra_headers=headers)
 
+    def _send_stage2(self, operation: str, *, stage: int = 2) -> None:
+        writing = operation != "catalog"
+        self.close_connection = True
+
+        def respond(code: int, body: dict) -> None:
+            self._send(code, json.dumps(body, ensure_ascii=False).encode("utf-8"),
+                       extra_headers={"Cache-Control": "no-store", "Connection": "close"})
+
+        if not self._local_origin(require_origin=writing):
+            return respond(403, {"error": f"第 {stage} 阶段只接受本机同源页面的请求。"})
+        if STAGE2 is None:
+            return respond(405 if writing else 200, {
+                "ready": False, "error": f"第 {stage} 阶段尚未为本机服务启用。",
+            })
+        from workbench.core import WorkbenchError
+
+        try:
+            if not writing:
+                return respond(200, STAGE2.catalog())
+            if self.headers.get_content_type() != "application/json" or self.headers.get("Transfer-Encoding"):
+                return respond(415, {"error": "请发送 JSON 请求。"})
+            lengths = self.headers.get_all("Content-Length", [])
+            length = int(lengths[0]) if len(lengths) == 1 else 0
+            if not 0 < length <= STAGE2_BODY_LIMIT:
+                return respond(413, {"error": "请求大小超出范围。"})
+            self.connection.settimeout(10)
+            body = json.loads(self.rfile.read(length))
+            if not isinstance(body, dict):
+                return respond(400, {"error": "请求内容须为 JSON 对象。"})
+            return respond(200, STAGE2.dispatch(operation, body))
+        except WorkbenchError as exc:
+            return respond(422, {"error": str(exc)})
+        except (ValueError, UnicodeError, RecursionError):
+            return respond(400, {"error": "请求数据无效。"})
+        except TimeoutError:
+            return respond(408, {"error": "读取请求超时。"})
+        except (OSError, KeyError, TypeError):
+            return respond(503, {"error": f"第 {stage} 阶段暂不可用。请检查本地运行环境。"})
+
     def do_POST(self):
-        """公开只读预览不暴露运行、追加事件或文件系统写入接口。"""
+        parsed = urlparse(self.path)
+        prefix = STAGE2_ENDPOINT + "/"
+        if parsed.path.startswith(prefix) and not parsed.params and not parsed.query:
+            operation = parsed.path.removeprefix(prefix)
+            if operation in STAGE2_ACTIONS:
+                return self._send_stage2(operation)
+        if parsed.path == STAGE3_ENDPOINT + "/branch" and not parsed.params and not parsed.query:
+            return self._send_stage2("branch", stage=3)
         self._reject(405, {"ok": False, "error": "只读演示：POST /api/run 与 /api/action 未启用"}, allow="GET")
 
     def _not_implemented(self) -> None:
@@ -474,6 +762,7 @@ if __name__ == "__main__":
     else:
         port = 8000
         projects = []
+        stage2_state = None
         index = 0
         while index < len(argv):
             item = argv[index]
@@ -483,6 +772,24 @@ if __name__ == "__main__":
             elif item.startswith("--project="):
                 projects.append(item.split("=", 1)[1])
                 index += 1
+            elif item == "--workbench-project" and index + 1 < len(argv):
+                WORKBENCH_PROJECT = Path(argv[index + 1]).resolve()
+                index += 2
+            elif item.startswith("--workbench-project=") and item.split("=", 1)[1]:
+                WORKBENCH_PROJECT = Path(item.split("=", 1)[1]).resolve()
+                index += 1
+            elif item == "--preflight-report" and index + 1 < len(argv):
+                PREFLIGHT_REPORT = Path(argv[index + 1]).resolve()
+                index += 2
+            elif item.startswith("--preflight-report=") and item.split("=", 1)[1]:
+                PREFLIGHT_REPORT = Path(item.split("=", 1)[1]).resolve()
+                index += 1
+            elif item == "--stage2-state" and index + 1 < len(argv):
+                stage2_state = Path(argv[index + 1]).resolve()
+                index += 2
+            elif item.startswith("--stage2-state=") and item.split("=", 1)[1]:
+                stage2_state = Path(item.split("=", 1)[1]).resolve()
+                index += 1
             elif item in ("--port", "-p") and index + 1 < len(argv):
                 port = int(argv[index + 1])
                 index += 2
@@ -490,7 +797,7 @@ if __name__ == "__main__":
                 port = int(item)
                 index += 1
             elif item in ("-h", "--help"):
-                print("用法: python frontend/server.py [端口] [--project <MMS 项目目录>]...")
+                print("用法: python frontend/server.py [端口] [--project <MMS 项目目录>]... [--workbench-project <工作台项目目录>] [--preflight-report <报告 JSON>] [--stage2-state <已验收报告的工作目录>]")
                 raise SystemExit(0)
             else:
                 raise SystemExit(f"未知参数：{item}")
@@ -498,7 +805,25 @@ if __name__ == "__main__":
             env_projects = os.environ.get("WORKBENCH_PROJECT", "")
             projects = [part for part in env_projects.split(os.pathsep) if part.strip()]
         PROJECTS[:] = projects
-        print(f"只读工作台已启动：http://127.0.0.1:{port}", flush=True)
+        if stage2_state is not None:
+            if PREFLIGHT_REPORT is None:
+                raise SystemExit("--stage2-state 须与已验收的 --preflight-report 一起使用。")
+            sys.path.insert(0, str(WORKSPACE))
+            from workbench.core import WorkbenchError
+            from workbench.stage2 import Stage2Workspace
+
+            try:
+                STAGE2 = Stage2Workspace(PREFLIGHT_REPORT, stage2_state)
+            except WorkbenchError as exc:
+                raise SystemExit(str(exc)) from exc
+        print(f"工作台已启动：http://127.0.0.1:{port}", flush=True)
         if projects:
             print("MMS 项目视图：" + "；".join(Path(p).name for p in projects), flush=True)
+        if WORKBENCH_PROJECT is not None:
+            print(f"PU 黏度对比：http://127.0.0.1:{port}/viscosity", flush=True)
+        if PREFLIGHT_REPORT is not None:
+            print(f"PU 数据冻结预检：http://127.0.0.1:{port}/preflight", flush=True)
+        if STAGE2 is not None:
+            print(f"算法模块与冻结任务运行：http://127.0.0.1:{port}/stage2", flush=True)
+            print(f"历史轮次分支与对比：http://127.0.0.1:{port}/stage3", flush=True)
         ThreadingHTTPServer(("127.0.0.1", port), Handler).serve_forever()

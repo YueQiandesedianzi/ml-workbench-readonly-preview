@@ -1,0 +1,100 @@
+#project-provenance { font-size: 13px; margin-top: 5px; }
+.analysis-panel { padding: clamp(14px, 2vw, 21px); }
+.round-choices { display: flex; flex-wrap: wrap; gap: 5px 13px; min-width: 0; padding: 0; margin: 13px 0 0; border: 0; font-size: 13px; }
+.round-choices legend { color: var(--muted); font-size: 12px; margin-bottom: 3px; }
+.round-choices label { display: inline-flex; align-items: center; gap: 5px; }
+input[type="checkbox"] { accent-color: var(--green); }
+.series { color: var(--series-color, var(--green)); font-weight: 700; margin-right: 3px; }
+.table-view, .metric-scroll { max-width: 100%; overflow-x: auto; }
+.table-view { border: 1px solid var(--rule); border-radius: 8px; margin-top: 12px; }
+.workflow {
+  --branch: #81a595;
+  width: 100%; border-collapse: separate; border-spacing: 0; background: #f8faf6; font-size: 13px;
+}
+.workflow th, .workflow td { text-align: left; vertical-align: top; padding: 7px 9px; }
+.workflow thead th { background: #edf3ec; border-bottom: 1px solid var(--rule); }
+.workflow td, .workflow .round { min-width: 132px; }
+.workflow .stage { position: sticky; left: 0; min-width: 110px; z-index: 2; background: #edf3ec; }
+.workflow .selected-round { background: var(--light-green); }
+.workflow .trunk { padding-left: 26px; }
+.trunk::before, .trunk::after, .slot::before, .slot::after { position: absolute; content: ""; background: var(--branch); }
+.trunk::before { top: 0; bottom: -1px; left: 13px; width: 2px; }
+.has-rounds .trunk::after {
+  top: 5px; left: 13px; right: 0; height: 17px;
+  background:
+    linear-gradient(var(--branch), var(--branch)) left bottom / 12px 2px no-repeat,
+    linear-gradient(var(--branch), var(--branch)) 10px top / 2px 100% no-repeat,
+    linear-gradient(var(--branch), var(--branch)) right top / calc(100% - 10px) 2px no-repeat;
+}
+.workflow tbody tr:first-child .trunk::before { top: 20px; }
+.workflow tbody tr:last-child .trunk::before { height: 21px; bottom: auto; }
+.stage-name { position: relative; display: inline-block; padding: 3px 3px 2px; background: #edf3ec; }
+.stage-name::before { position: absolute; top: 9px; left: -16px; width: 8px; height: 8px; border: 2px solid var(--green); border-radius: 50%; background: var(--surface); content: ""; }
+.workflow .slot { position: relative; padding-top: 18px; }
+.slot::before { top: 5px; left: 0; right: 0; height: 2px; }
+.slot:last-child::before { right: calc(50% - 2px); }
+.slot::after { top: 5px; left: 50%; width: 2px; height: 14px; }
+.slot > div { position: relative; padding: 5px 8px; min-height: 32px; background: var(--surface); border: 1px solid var(--rule); border-radius: 5px; overflow-wrap: anywhere; }
+.slot.changed > div { background: var(--light-amber); border-color: #d5bc9d; }
+.slot small, .workflow .round small { display: block; color: var(--muted); font-size: 11px; }
+.slot .change { color: var(--amber); font-weight: 700; }
+.node-button { display: block; min-height: 24px; padding: 0; border: 0; color: var(--green); background: transparent; font-size: inherit; font-weight: 700; text-align: left; overflow-wrap: anywhere; }
+.node-button:hover, .node-button[aria-pressed="true"] { text-decoration: underline; text-underline-offset: 3px; }
+.inspect .action { margin-top: 10px; }
+.inspect > p { margin-bottom: 12px; }
+.chart { min-width: 0; margin-top: 14px; }
+.chart canvas { display: block; width: 100%; height: 330px; border: 1px solid var(--rule); border-radius: 6px; background: #fff; }
+#comparison-plot { height: 255px; }
+figcaption { margin-top: 8px; font-size: 13px; }
+.plot-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin-top: 12px; color: var(--muted); font-size: 13px; }
+.plot-choice { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 7px; font-size: 13px; color: var(--muted); }
+select, .chart-style-fields input { min-width: 0; min-height: 36px; padding: 5px 8px; border: 1px solid #a8bbaf; border-radius: 6px; background: var(--surface); }
+.chart-styles { margin-top: 14px; border: 1px solid var(--rule); border-radius: 6px; padding: 9px 12px; }
+.chart-style-fields { margin-top: 10px; display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; }
+.chart-style-fields label { display: grid; min-width: 0; gap: 4px; color: var(--muted); font-size: 12px; }
+.chart-styles summary, .comparison summary { color: var(--green); cursor: pointer; width: fit-content; font-size: 13px; font-weight: 700; }
+.comparison { margin-top: 20px; padding-top: 12px; border-top: 1px solid var(--rule); }
+.comparison > p, .diagnosis p { font-size: 13px; margin-top: 6px; }
+.paired-review { margin-top: 16px; padding: 14px; border: 1px solid var(--rule); border-radius: 8px; background: #f8faf6; }
+.paired-review p { margin-top: 6px; font-size: 13px; }
+.paired-highlights { display: grid; gap: 4px; padding: 0; margin: 12px 0; list-style: none; }
+.paired-highlights li { display: grid; grid-template-columns: minmax(84px, auto) minmax(18px, 1fr) auto; align-items: center; gap: 6px 10px; }
+.paired-highlights strong { font-variant-numeric: tabular-nums; font-size: 13px; }
+.paired-track { height: 8px; border-radius: 4px; background: #e7eae5; overflow: hidden; }
+.paired-bar { display: block; height: 100%; background: #a05c39; }
+.paired-offset { background: var(--green); }
+.paired-increase { color: #864621; }
+.paired-review .metrics { font-size: 13px; }
+.paired-review .metrics th, .paired-review .metrics td { white-space: nowrap; }
+.paired-review caption { text-align: left; font-weight: 650; }
+#paired-attribution { border-top: 1px solid var(--rule); margin-top: 14px; padding-top: 12px; }
+.metric-panel { min-width: 0; }
+.metrics { width: 100%; margin-top: 12px; border-collapse: collapse; font-size: 14px; }
+.metrics th, .metrics td { padding: 7px; border-bottom: 1px solid var(--rule); text-align: left; }
+.metrics td { font-variant-numeric: tabular-nums; }
+#distribution-rows th { font-weight: 600; }
+#metric-empty { margin-top: 9px; font-size: 13px; }
+.diagnosis { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--rule); }
+.diagnosis .plot-choice { margin: 7px 0 0; }
+.group-metrics { font-size: 13px; }
+.group-metrics th:first-child { min-width: 96px; }
+.low-temperature-point + .low-temperature-point { margin-top: 14px; }
+.low-temperature-point caption { padding-bottom: 5px; font-weight: 650; text-align: left; }
+.low-temperature-point p { margin-top: 6px; font-size: 13px; }
+.records { margin-top: 11px; font-size: 13px; }
+.records:empty { display: none; }
+.records > div { display: grid; grid-template-columns: minmax(91px, .25fr) minmax(0, 1fr); gap: 8px 14px; padding: 7px 0; border-top: 1px solid var(--rule); }
+.records dt { color: var(--muted); }
+.records dd { overflow-wrap: anywhere; }
+.records code { font-family: ui-monospace, monospace; }
+.run-records { margin-top: 13px; }
+.run-records details { margin-top: 7px; padding: 8px 10px; border: 1px solid var(--rule); border-radius: 5px; }
+.run-records summary { color: var(--green); font-weight: 650; }
+.module-source { margin-top: 12px; padding: 8px 9px; border: 1px solid var(--rule); border-radius: 5px; }
+.module-source summary { color: var(--green); font-weight: 650; }
+.module-source p, .module-source pre { margin: 7px 0 0; font-size: 12px; }
+.module-source pre { max-height: 350px; padding: 10px; overflow: auto; background: #eef4ed; border-radius: 5px; }
+
+@media (max-width: 560px) {
+  .chart canvas { height: 300px; }
+}

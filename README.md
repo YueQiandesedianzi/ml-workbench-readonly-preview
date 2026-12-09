@@ -35,6 +35,81 @@ Windows 可直接运行 `frontend/start_server.bat`，其他平台把 `python` �
 `#project` 直达门禁视图（需服务以 `--project` 启动）；刷新、前进/后退与分享链接都会保留当前视图。
 顶栏「使用指南」弹窗说明三档阅读顺序（趋势 → 轮次 → 事件账本）与“已复算”等术语的边界。
 
+### 运行 PU 预聚体黏度案例
+
+从[作者固定版本仓库](https://github.com/joepugar/viscosity-modeling/tree/57ede2b22f964a99d6467d627236c37d0a7231d2)取得
+`FeatureSpaces.xlsx` 和 `ViscTempData.xlsx`，放入本地 `workbooks`。安装运行依赖后，在仓库根目录执行下列命令。
+
+```text
+python -m pip install -r requirements.txt openpyxl
+python -m scripts.prepare_pu_viscosity --source-dir workbooks --output-csv projects/viscosity.csv --provenance projects/viscosity-provenance.json
+python -m workbench.pu_viscosity run --csv projects/viscosity.csv --provenance projects/viscosity-provenance.json --projects-root projects --source-dir workbooks
+python frontend/server.py 8769 --workbench-project <上一步输出的项目路径>
+```
+
+打开[项目对比页](http://127.0.0.1:8769/viscosity)。页面沿固定步骤显示各轮替换内容，勾选轮次即可切换图线，
+可展开查看实际导入的随机森林源码，也可下载附有独立回放说明的 ZIP。每轮保留配置、证据和 Git 引用，算法代码由 Git 管理。
+
+已有黏度项目可执行 `python -m workbench.pu_viscosity extend --project <项目路径> --source-dir workbooks` 追加后续轮次。
+Andrade 两轮共用冻结划分。第 4 轮每折用训练配方的五个登记点拟合 A/B。第 5 轮改用
+`ViscTempData.xlsx` 中该折训练配方的完整原始曲线。两轮都用作者的 PolyTPSA、PPMW 和 IsoISF
+三列训练 GPR 预测 B，再以配方的 PolyTg 和固定 A=0.001 Pa·s 重建黏度曲线，并在同一组留出测点比较。
+结果页支持在开发留出与训练折外之间切换，查看各配方的实测与预测、残差和实测黏度分布。
+配方误差贡献为该组的平方误差除以同一轮次、同一划分的总平方误差。
+运行 `python -m workbench.pu_viscosity diagnose-andrade --project <项目路径> --source-dir workbooks`，
+可在总图标出第 4、5 轮折外平方误差变化最大的配方，并检查 A/B 拟合与 GPR 预测的影响。诊断沿用已登记轮次与冻结划分。
+
+### 预检三个公开 PU 表格任务
+
+将两份固定版本的作者 CSV 与相应的 `source-manifest.json` 放在同一个来源目录。
+预检生成三个独立项目及一个报告，登记 `Tg`、`Density_Level` 和 `Quadrant`。分类按选用输入分组后分层，
+每个内折及外层角色均检查类别覆盖。报告列出排除项、重复分组和实际各折分布，供训练前验收。
+
+```text
+python -m workbench.public_pu_preflight --source-dir <来源目录> --output-dir <新建的验收目录>
+python frontend/server.py 8770 --preflight-report <验收目录>/preflight.json
+```
+
+打开[PU 数据冻结预检](http://127.0.0.1:8770/preflight)。报告引用每项任务的协议与 `split_assignments.csv`，
+并按 SHA-256 验证来源文件。公开表按相同输入查重，实际配方分组可以沿用另一个已有组号的项目。
+
+### 第 2 阶段：接入模块并运行冻结任务
+
+预检通过后，为同一份报告启用工作台。需要 Git 和 `requirements.txt` 中的运行依赖。
+`--stage2-state` 指定验收目录之外的状态目录，首次启动会记录冻结报告的 SHA-256。
+
+```text
+python frontend/server.py 8770 --preflight-report <验收目录>/preflight.json --stage2-state <第2阶段目录>
+```
+
+打开[模块接入与运行](http://127.0.0.1:8770/stage2)，下载回归、分类或预处理模板。网页接受按模板编写的
+`.py` 文件，可以查看源码、修改参数、执行模板检查和独立合成样例试跑。当前模板支持页面列出的
+scikit-learn 构造器和参数。确认收录后，源码提交到状态目录下的本地 `modules/modules.git`，
+轮次记录所用提交、源码摘要、参数和结果。
+
+选用已收录的算法和可选预处理，在原冻结协议下查看折外及开发验证结果。
+预处理随 Pipeline 在每折训练子集拟合，封存测试集留待最终评估。
+
+### 第 3 阶段：历史轮次分支与对比
+
+在运行结果里选中一条记录，点击「从此轮开分支」，或打开[轮次对比](http://127.0.0.1:8770/stage3)。
+选择要替换的算法或预处理模块，再运行分支。分支继承父轮的冻结协议、种子、评价方式和其余模块。
+流程树沿同一组步骤并排显示历史轮次，以连线标明父子关系。可以单独开启或关闭每轮，也可以收起对比区。
+结果展示折外和开发验证指标。
+
+### 从零演练一个模拟任务
+
+模拟 PU 拉伸强度案例包含 60 个配方和每个配方的 3 次重复测量。它用固定种子生成配方、工艺、测量噪声和一次用于演示泄漏检查的目标副本。
+生成器登记 6 个模型输入，在冻结前排除目标副本和标识列，并按配方分组。所有数据仅供流程演练。
+
+```text
+python -m workbench.synthetic_pu --output-dir <独立演练目录>/acceptance
+python frontend/server.py 8771 --preflight-report <独立演练目录>/acceptance/preflight.json --stage2-state <独立演练目录>/state
+```
+
+从[模拟数据冻结预检](http://127.0.0.1:8771/preflight)下载原始 CSV，查看字段、分组和内折，再进入模块接入与运行。
+可用岭回归作为基线并选用稳健缩放，然后从其历史轮次创建一个随机森林分支。在流程树查看替换的模块与两轮的折外、开发验证结果。
+
 ---
 
 ## 这是什么，不是什么
@@ -50,7 +125,7 @@ Windows 可直接运行 `frontend/start_server.bat`，其他平台把 `python` �
 
 | 明确未提供 | 说明 |
 | --- | --- |
-| 服务端/UI 写入 | `POST` 一律 405；写回只走本地 CLI，需显式 `--apply` |
+| 策展案例及 MMS 写入 | 这些预览保持只读。第 2 阶段另有显式启用的本机同源模块及运行接口 |
 | 在线训练、远端 Agent 执行 | 原型只能在本机隔离副本中重跑 |
 | 多用户、权限系统、公网部署 | 服务仅监听 `127.0.0.1`，不是产品级部署方案 |
 | 门禁“通过/不通过”裁决 | 门禁位置由 `current_gate` 推断，界面显式标注“不等于已验收”；写回只记录人类决定 |
