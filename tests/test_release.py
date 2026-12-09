@@ -18,6 +18,8 @@ from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
 RUN_PROTOTYPES = "--run-prototypes" in sys.argv
+# Accept one unit at four decimal places, plus binary floating-point roundoff.
+REPLAY_METRIC_TOLERANCE = 1e-4 + 1e-12
 if RUN_PROTOTYPES:
     sys.argv.remove("--run-prototypes")
 
@@ -66,7 +68,10 @@ class PreviewTests(unittest.TestCase):
                 actual_value = actual_run[key]
                 if isinstance(expected_value, (int, float)) and not isinstance(expected_value, bool):
                     self.assertTrue(
-                        math.isclose(float(expected_value), float(actual_value), rel_tol=1e-9, abs_tol=1e-4),
+                        math.isclose(
+                            float(expected_value), float(actual_value),
+                            rel_tol=1e-9, abs_tol=REPLAY_METRIC_TOLERANCE,
+                        ),
                         f"Metric {key}: expected {expected_value}, got {actual_value}",
                     )
                 else:
