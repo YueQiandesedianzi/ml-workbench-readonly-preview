@@ -22,6 +22,7 @@ import sys
 from pathlib import Path
 
 import matplotlib
+from matplotlib.backends.backend_agg import FigureCanvasAgg
 
 matplotlib.use("Agg", force=True)
 
@@ -169,8 +170,10 @@ def main() -> None:
     total_overlaps = 0
     total_outside = 0
     for index, (script, figure, meta) in enumerate(figures, 1):
-        figure.canvas.draw()
-        renderer = figure.canvas.get_renderer()
+        # A closed figure can be detached from its pyplot canvas.
+        canvas = FigureCanvasAgg(figure)
+        canvas.draw()
+        renderer = canvas.get_renderer()
         report = audit_figure(figure, renderer, meta.get("tight", False))
         key = f"{script}#{index}"
         results[key] = report
