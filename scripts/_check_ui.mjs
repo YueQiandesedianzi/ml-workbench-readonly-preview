@@ -149,10 +149,12 @@ async function main() {
       await fs.mkdir(SHOT_DIR, { recursive: true });
       await fs.writeFile(path.join(SHOT_DIR, name), Buffer.from(result.data, "base64"));
     };
+    const caseHasRounds = "Boolean(document.querySelector('#rounds .round:not(.skel)'))";
     const goto = async (width, height, mobile) => {
       await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile });
       await send("Page.navigate", { url: URL_BASE + "/" });
       if (!await waitFor("document.querySelectorAll('.case-item').length", 6)) throw new Error("案例列表未就绪");
+      if (!await waitFor(caseHasRounds, true)) throw new Error("案例内容未就绪");
     };
 
     await send("Page.enable");
@@ -224,7 +226,7 @@ async function main() {
       assert(gateAudit.clipped.length === 0, "门禁视图存在横向溢出");
       await shot("机器学习建模探索工作台-界面预览-门禁视图.png");
       await evaluate("document.querySelector('#backToCases').click()");
-      if (!await waitFor("document.querySelector('#stats').classList.contains('hidden')", false)) {
+      if (!await waitFor(caseHasRounds + " && !document.querySelector('#stats').classList.contains('hidden')", true)) {
         throw new Error("门禁视图未返回案例");
       }
     }
