@@ -177,11 +177,6 @@ async function runScript(ctx, settings, script, extraArgs, signal, { input, time
   }
 }
 
-function errorMessage(error) {
-  const text = error instanceof Error ? error.message : 'Replay failed.'
-  return text.replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, 800)
-}
-
 function exactOnly(url) {
   return [...url.searchParams.keys()].length === 0
 }
@@ -295,8 +290,8 @@ export function apply(ctx, config) {
         const selected = url.searchParams.has('case') ? url.searchParams.get('case') : null
         const args = selected === null ? [] : ['--case', selected]
         return response(200, await runScript(ctx, settings, replayScript, args, request.signal))
-      } catch (error) {
-        return response(503, { ok: false, error: 'replay-unavailable', message: errorMessage(error) })
+      } catch {
+        return response(503, { ok: false, error: 'replay-unavailable', message: '无法读取回放。请检查本地 Python 与插件配置。' })
       }
     },
   }), 'ml-workbench: read-only replay resource')
@@ -378,8 +373,8 @@ export function apply(ctx, config) {
           return path === ROUTE_STAGE2
             ? stage2Response(projection, { tasks, selectedTask, preflightIndex, enableModuleActions: settings.enableModuleActions })
             : response(200, projection)
-        } catch (error) {
-          return response(503, { ok: false, error: 'projects-unavailable', message: errorMessage(error) })
+        } catch {
+          return response(503, { ok: false, error: 'projects-unavailable', message: '无法读取项目。请检查本地项目目录、Python 与插件配置。' })
         }
       },
     }), `ml-workbench: read-only resource ${path}`)

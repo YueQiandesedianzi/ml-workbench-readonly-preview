@@ -10,7 +10,7 @@ from pathlib import Path
 from . import core
 
 PREDICT_SCRIPT = '''# -*- coding: utf-8 -*-
-"""独立预测入口：只依赖 joblib 与标准库。
+"""独立预测入口，使用 pandas、joblib 和与模型兼容的 scikit-learn。
 
 用法：python predict.py --input <csv> [--output predictions.csv]
 输出：stdout 打印 JSON 摘要；可选写出逐行预测 CSV。
@@ -74,9 +74,12 @@ PACKAGE_README = """# 模型包
 - `model_manifest.json`：特征列顺序、目标、家族、参数、模型哈希
 - `feature_schema.json`：每列的角色与类型，供上游对齐
 - `predict.py`：独立预测入口（`python predict.py --input new.csv [--output out.csv]`）
-- `example_input.csv`：与训练同 schema 的示例输入
+- `example_input.csv`：按特征类型生成的合成格式示例
 
 注意：预测输入必须包含 manifest 中列出的全部特征列；缺失列会直接报错，不会静默填补。
+使用要求特定配方编号等领域取值的算法时，请在预测前替换对应的示例输入。
+
+`model.joblib` 可能包含从训练数据学得的类别或样本信息。对外共享前，请确认数据和模型的授权范围。
 """
 
 
@@ -101,18 +104,13 @@ def export_model(project: core.Project, run_id: str, *, out_dir: str | Path | No
     (target_dir / "predict.py").write_text(PREDICT_SCRIPT, encoding="utf-8")
     (target_dir / "README.md").write_text(PACKAGE_README, encoding="utf-8")
 
-    assignments = core.load_assignments(project, summary["protocol_id"])
-    rows = core.dataset_rows(project, dataset)
-    example = []
-    for index, row in enumerate(rows):
-        if assignments.get(f"row-{index:05d}") == "dev":
-            example.append({column: row.get(column) for column in manifest["feature_columns"]})
-        if len(example) >= 3:
-            break
+    feature_columns = manifest["feature_columns"]
+    numeric_columns = set(manifest["numeric_columns"])
     with (target_dir / "example_input.csv").open("w", encoding="utf-8", newline="\n") as handle:
-        writer = csv.DictWriter(handle, fieldnames=manifest["feature_columns"])
-        writer.writeheader()
-        writer.writerows(example)
+        writer = csv.writer(handle)
+        writer.writerow(feature_columns)
+        for index in range(1, 4):
+            writer.writerow([index if column in numeric_columns else f"example-{index}" for column in feature_columns])
 
     files = []
     for path in sorted(target_dir.iterdir()):

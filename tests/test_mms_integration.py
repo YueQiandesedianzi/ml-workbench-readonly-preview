@@ -191,6 +191,16 @@ class ProjectHttpTests(unittest.TestCase):
         self.assertEqual(headers.get("X-Content-Type-Options"), "nosniff")
         self.assertIn("script-src 'self'", headers.get("Content-Security-Policy", ""))
 
+    def test_missing_project_does_not_expose_configured_directory(self) -> None:
+        missing = self.project / "private-workstation-marker" / "absent-project"
+        SERVER.PROJECTS[:] = [str(missing)]
+        status, _, body = self.request("GET", "/api/project")
+        self.assertEqual(status, 200)
+        project = json.loads(body)["projects"][0]
+        self.assertFalse(project["configured"])
+        self.assertEqual(project["label"], "项目 1")
+        self.assertNotIn(b"private-workstation-marker", body)
+
     def test_artifact_route_rejects_everything_else(self) -> None:
         SERVER.PROJECTS[:] = [str(self.project)]
         status, _, body = self.request("GET", "/api/project/artifact?name=planning/validation/split_protocol.json")

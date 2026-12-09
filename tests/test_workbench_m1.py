@@ -226,13 +226,39 @@ class M1EndToEndTests(unittest.TestCase):
                                       family="ridge")
         package = deliverables.export_model(self.project, summary["run_id"])
         package_dir = Path(package["package_dir"])
-        self.assertTrue((package_dir / "predict.py").is_file())
-        self.assertTrue((package_dir / "example_input.csv").is_file())
+        example_csv = package_dir / "example_input.csv"
+        with example_csv.open(encoding="utf-8", newline="") as handle:
+            self.assertEqual(list(csv.reader(handle)), [
+                ["x1", "x2", "cat"],
+                ["1", "1", "example-1"],
+                ["2", "2", "example-2"],
+                ["3", "3", "example-3"],
+            ])
 
         env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1", "PYTHONUTF8": "1"}
+        standalone = subprocess.run([sys.executable, "predict.py", "--input", str(example_csv)],
+                                    cwd=package_dir, capture_output=True, text=True, encoding="utf-8", env=env, timeout=180)
+        self.assertEqual(standalone.returncode, 0, standalone.stderr)
+        self.assertEqual(json.loads(standalone.stdout)["rows"], 3)
+
+        # 由测试显式提供原始数据中的 dev 特征，独立比对归档预测。
+        run_dir = self.project.path("runs", summary["run_id"])
+        with (run_dir / "predictions.csv").open(encoding="utf-8", newline="") as handle:
+            archived = [row for row in csv.DictReader(handle) if row["role"] == "dev"][:3]
+        self.assertEqual(len(archived), 3)
+        with self.csv.open(encoding="utf-8", newline="") as handle:
+            source_rows = list(csv.DictReader(handle))
+        features = core.read_json(package_dir / "model_manifest.json")["feature_columns"]
+        prediction_input = Path(self.temp.name) / "verify_input.csv"
+        with prediction_input.open("w", encoding="utf-8", newline="") as handle:
+            writer = csv.writer(handle)
+            writer.writerow(features)
+            for prediction in archived:
+                source_row = source_rows[int(prediction["row_id"].removeprefix("row-"))]
+                writer.writerow([source_row[column] for column in features])
+
         result = subprocess.run([sys.executable, "-m", "workbench", "model.predict",
-                                 "--package", str(package_dir),
-                                 "--csv", str(package_dir / "example_input.csv")],
+                                 "--package", str(package_dir), "--csv", str(prediction_input)],
                                 cwd=ROOT, capture_output=True, text=True, encoding="utf-8", env=env, timeout=180)
         self.assertEqual(result.returncode, 0, result.stderr)
         payload = json.loads(result.stdout)
@@ -240,11 +266,8 @@ class M1EndToEndTests(unittest.TestCase):
         model_entry = next(item for item in package["files"] if item["name"] == "model.joblib")
         self.assertEqual(payload["model_sha256"], model_entry["sha256"])
 
-        # 与训练时保存的 dev 预测逐值比对（同模型、同特征顺序）
-        with (self.project.path("runs", summary["run_id"]) / "predictions.csv").open("r", encoding="utf-8") as handle:
-            dev_predictions = [float(row["y_pred"]) for row in csv.DictReader(handle) if row["role"] == "dev"][:3]
-        for expected, actual in zip(dev_predictions, payload["predictions"]):
-            self.assertAlmostEqual(expected, actual, places=9)
+        for expected, actual in zip(archived, payload["predictions"], strict=True):
+            self.assertAlmostEqual(float(expected["y_pred"]), actual, places=9)
 
     def test_report_numbers_are_traceable(self) -> None:
         summary = runner.run_baseline(self.project, self.contract["contract_id"], self.protocol["protocol_id"],

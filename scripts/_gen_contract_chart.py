@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -57,9 +58,12 @@ def main() -> None:
     except ImportError as exc:
         raise SystemExit("生成图片需要 dev 依赖：python -m pip install -r requirements-dev.txt") from exc
 
-    for font_path in (Path("C:/Windows/Fonts/msyh.ttc"), Path("C:/Windows/Fonts/simhei.ttf")):
-        if font_path.is_file():
-            font_manager.fontManager.addfont(str(font_path))
+    windows_root = os.environ.get("WINDIR")
+    if windows_root:
+        for filename in ("msyh.ttc", "simhei.ttf"):
+            font_path = Path(windows_root, "Fonts", filename)
+            if font_path.is_file():
+                font_manager.fontManager.addfont(font_path)
     selected = None
     for family in CJK_FONTS:
         try:

@@ -533,12 +533,12 @@ class Handler(BaseHTTPRequestHandler):
                                   ensure_ascii=False).encode("utf-8")
                 return self._send(200, body)
             projects = []
-            for raw in PROJECTS:
+            for index, raw in enumerate(PROJECTS, start=1):
                 try:
                     root = MMS.resolve_project(raw)
                     projects.append({"label": root.name, **MMS.project_view(root)})
                 except MMS.MmsError as exc:
-                    projects.append({"label": str(raw), "configured": False, "error": str(exc)})
+                    projects.append({"label": f"项目 {index}", "configured": False, "error": str(exc)})
             body = json.dumps({"configured": True, "readonly": True, "projects": projects},
                               ensure_ascii=False).encode("utf-8")
             return self._send(200, body)
